@@ -1,7 +1,7 @@
 /* Service worker do Metas GR: deixa o site instalável, abre uma tela simples sem internet
    e mostra as notificações de perfis novos para avaliar. */
-const CACHE = 'metas-gr-v14';
-const SHELL = ['/offline.html', '/css/style.css?v=14', '/img/logo-gr.png', '/img/icon-192.png'];
+const CACHE = 'metas-gr-v15';
+const SHELL = ['/offline.html', '/css/style.css?v=15', '/img/logo-gr.png', '/img/icon-192.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -25,7 +25,7 @@ self.addEventListener('push', (e) => {
       body: d.body || 'Tem novidade no painel.',
       icon: '/img/icon-192.png',
       badge: '/img/badge-96.png',
-      tag: (d.tag || 'metas-gr') + '-' + Date.now(), // cada aviso aparece e toca separado
+      tag: (d.tag || 'metas-gr') + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7), // cada aviso aparece e toca separado
       renotify: true,
       silent: false,
       requireInteraction: true, // no PC fica na tela até clicar
