@@ -1,7 +1,7 @@
 /* Service worker do Metas GR: deixa o site instalável, abre uma tela simples sem internet
    e mostra as notificações de perfis novos para avaliar. */
-const CACHE = 'metas-gr-v10';
-const SHELL = ['/offline.html', '/css/style.css?v=10', '/img/logo-gr.png', '/img/icon-192.png'];
+const CACHE = 'metas-gr-v11';
+const SHELL = ['/offline.html', '/css/style.css?v=11', '/img/logo-gr.png', '/img/icon-192.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -20,14 +20,22 @@ self.addEventListener('push', (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch (err) { d = { body: e.data && e.data.text() }; }
   const title = d.title || 'Metas GR';
-  e.waitUntil(self.registration.showNotification(title, {
-    body: d.body || 'Tem novidade no painel.',
-    icon: '/img/icon-192.png',
-    badge: '/img/badge-96.png',
-    tag: d.tag || 'metas-gr',
-    renotify: true,
-    data: { url: d.url || '/admin' },
-  }));
+  e.waitUntil(Promise.all([
+    self.registration.showNotification(title, {
+      body: d.body || 'Tem novidade no painel.',
+      icon: '/img/icon-192.png',
+      badge: '/img/badge-96.png',
+      tag: (d.tag || 'metas-gr') + '-' + Date.now(), // cada aviso aparece e toca separado
+      renotify: true,
+      silent: false,
+      requireInteraction: true, // no PC fica na tela até clicar
+      vibrate: [300, 120, 300, 120, 600],
+      data: { url: d.url || '/admin' },
+    }),
+    // se o app estiver aberto, avisa a página para tocar o som de alerta
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      .then((list) => list.forEach((c) => c.postMessage({ type: 'metas-push', payload: d }))),
+  ]));
 });
 
 self.addEventListener('notificationclick', (e) => {

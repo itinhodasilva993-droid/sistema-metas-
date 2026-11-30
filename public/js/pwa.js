@@ -15,6 +15,38 @@
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js', { scope: '/' }).then((r) => { reg = r; }).catch(() => {});
   }
+
+  // ---------- Som de alerta (quando o app/site está aberto) ----------
+  const alertAudio = new Audio('/audio/alerta.mp3');
+  alertAudio.preload = 'auto';
+  alertAudio.volume = 1;
+  let unlocked = false;
+  // celular só deixa tocar som depois de um toque na página: "destrava" no primeiro toque
+  const unlock = () => {
+    if (unlocked) return;
+    unlocked = true;
+    alertAudio.muted = true;
+    const p = alertAudio.play();
+    if (p && p.then) p.then(() => { alertAudio.pause(); alertAudio.currentTime = 0; alertAudio.muted = false; }).catch(() => { alertAudio.muted = false; unlocked = false; });
+  };
+  ['touchend', 'click', 'keydown'].forEach((ev) => document.addEventListener(ev, unlock, { capture: true, passive: true }));
+  let lastAlert = 0;
+  function alertSound() {
+    if (Date.now() - lastAlert < 1500) return; // não repete em cima
+    lastAlert = Date.now();
+    try { alertAudio.currentTime = 0; const p = alertAudio.play(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+    if (navigator.vibrate) navigator.vibrate([300, 120, 300, 120, 600]);
+  }
+  window.MetasAlert = alertSound;
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', (e) => {
+      if (!e.data || e.data.type !== 'metas-push') return;
+      alertSound();
+      const d = e.data.payload || {};
+      if (window.App) App.toast(`🔔 ${d.title || 'Novidade'}${d.body ? ' · ' + d.body : ''}`, 'ok');
+      document.dispatchEvent(new CustomEvent('metas:push', { detail: d }));
+    });
+  }
   addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; paint(); });
   addEventListener('appinstalled', () => { deferred = null; paint(); if (window.App) App.toast('App instalado! Procure o ícone GR na tela.', 'ok'); });
 

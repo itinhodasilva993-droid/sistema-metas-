@@ -31,11 +31,19 @@
     $('#btn-new-user').addEventListener('click', newUserModal);
   });
 
+  let lastPending = null, lastPushAt = 0;
+  document.addEventListener('metas:push', () => { lastPushAt = Date.now(); refreshBadge(); });
   async function refreshBadge() {
     try {
       const d = await api('/api/admin/submissions?status=pending');
       const b = $('#badge-pending');
       b.textContent = d.total; b.dataset.n = d.total;
+      // perfil novo chegou com o painel aberto: toca o alerta (se o push já não tocou)
+      if (lastPending !== null && d.total > lastPending && Date.now() - lastPushAt > 40000) {
+        if (window.MetasAlert) window.MetasAlert();
+        A.toast(`🔔 ${d.total - lastPending === 1 ? 'Novo perfil para avaliar' : (d.total - lastPending) + ' perfis novos para avaliar'}`, 'ok');
+      }
+      lastPending = d.total;
     } catch { /* silencioso */ }
   }
 

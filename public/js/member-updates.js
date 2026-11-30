@@ -33,6 +33,7 @@
       setSince(d.now);
       if (!d.items.length) return;
       render(d.items);
+      if (!first && window.MetasAlert) window.MetasAlert();
       const ok = d.items.filter((i) => i.status === 'approved').length, bad = d.items.length - ok;
       window.App.toast(ok && !bad ? `✅ ${ok} perfil(is) aprovado(s)!` : !ok ? `❌ ${bad} perfil(is) reprovado(s)` : `✅ ${ok} aprovado(s) e ❌ ${bad} reprovado(s)`, ok ? 'ok' : 'err');
       if (!first) document.dispatchEvent(new CustomEvent('metas:updates'));
@@ -41,7 +42,8 @@
 
   document.addEventListener('DOMContentLoaded', () => {
     setTimeout(() => check(true), 800);
-    setInterval(() => { if (!document.hidden) check(false); }, 60000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) check(false); });
+    document.addEventListener('metas:push', () => setTimeout(() => check(true), 500));
+    setInterval(() => { if (!document.hidden) check(false); }, 30000);
   });
 })();
