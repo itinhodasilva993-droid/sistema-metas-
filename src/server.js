@@ -167,6 +167,52 @@ app.post('/api/setup', async (req, res) => {
   res.json({ ok: true, redirect: '/admin' });
 });
 
+// ---------------- Recuperar acesso do ADM (usa o SETUP_TOKEN do servidor) ----------------
+const recoverTries = new Map();
+function recoverBlocked(ip) {
+  const a = recoverTries.get(ip);
+  if (!a) return false;
+  if (Date.now() - a.first > 15 * 60000) { recoverTries.delete(ip); return false; }
+  return a.count >= 5;
+}
+function recoverFail(ip) {
+  const a = recoverTries.get(ip);
+  if (!a || Date.now() - a.first > 15 * 60000) recoverTries.set(ip, { count: 1, first: Date.now() });
+  else a.count++;
+}
+function recoverTokenOk(token) {
+  if (!SETUP_TOKEN) return false;
+  const a = crypto.createHash('sha256').update(String(token || '')).digest();
+  const b = crypto.createHash('sha256').update(SETUP_TOKEN).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+async function recoverGuard(req, res) {
+  if (!SETUP_TOKEN) { bad(res, 'Recuperação desativada: o servidor não tem SETUP_TOKEN configurado.', 403); return false; }
+  if (recoverBlocked(req.ip)) { bad(res, 'Muitas tentativas. Aguarde 15 minutos e tente de novo.', 429); return false; }
+  if (!recoverTokenOk((req.body || {}).token)) { recoverFail(req.ip); bad(res, 'Código de configuração incorreto.', 403); return false; }
+  return true;
+}
+app.get('/api/recover/state', (req, res) => res.json({ enabled: !!SETUP_TOKEN }));
+app.post('/api/recover/check', async (req, res) => {
+  if (!(await recoverGuard(req, res))) return;
+  const admins = await D.all("SELECT username, name FROM users WHERE role = 'admin' ORDER BY id");
+  res.json({ admins });
+});
+app.post('/api/recover/reset', async (req, res) => {
+  if (!(await recoverGuard(req, res))) return;
+  const { username, password } = req.body || {};
+  const user = await D.get("SELECT * FROM users WHERE role = 'admin' AND username = ?", String(username || '').trim().toLowerCase());
+  if (!user) return bad(res, 'Conta ADM não encontrada.', 404);
+  const pwErr = U.validatePassword(password);
+  if (pwErr) return bad(res, pwErr);
+  await D.run('UPDATE users SET password_hash = ?, must_change_password = 0, active = 1 WHERE id = ?', U.hashPassword(password), user.id);
+  await D.run('DELETE FROM sessions WHERE user_id = ?', user.id);
+  recoverTries.delete(req.ip);
+  console.log(`  🔑 Senha do ADM "${user.username}" redefinida pela tela de recuperação.`);
+  await createSession(res, user.id);
+  res.json({ ok: true, redirect: '/admin' });
+});
+
 app.post('/api/login', async (req, res) => {
   const { username, password } = req.body || {};
   const uname = String(username || '').trim().toLowerCase();
@@ -461,6 +507,7 @@ app.get('/', async (req, res) => {
   res.redirect(req.user.role === 'admin' ? '/admin' : '/painel');
 });
 app.get('/setup', async (req, res, next) => ((await needsSetup()) ? next() : res.redirect('/login')), page('setup.html'));
+app.get('/recuperar-adm', page('recuperar.html'));
 app.get('/login', async (req, res, next) => {
   if ((await needsSetup())) return res.redirect('/setup');
   if (req.user) return res.redirect(req.user.role === 'admin' ? '/admin' : '/painel');

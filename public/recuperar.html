@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<title>Recuperar acesso ADM · Metas GR</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#060608">
+<link rel="icon" href="/img/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/img/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/style.css?v=9">
+</head>
+<body>
+<div class="auth">
+  <section class="auth-hero">
+    <h1 class="hero-title" aria-label="Metas GR"><span data-split>Metas</span> <span data-split>GR</span></h1>
+    <p>Recuperar o acesso da conta ADM.</p>
+  </section>
+  <section>
+    <div class="auth-card">
+      <img class="card-logo" src="/img/logo-gr.png" alt="GR">
+      <h2 class="gold-text">Recuperar acesso ADM</h2>
+      <div class="alert err" id="err"></div>
+      <div class="alert ok" id="off" style="display:none">A recuperação está desativada porque o servidor não tem SETUP_TOKEN.</div>
+      <form id="step1">
+        <p class="sub">Digite o código de configuração (o valor de <b>SETUP_TOKEN</b> no Render, em Environment).</p>
+        <div class="field"><label for="token">Código de configuração</label><input class="input" id="token" name="token" autocomplete="off" autocapitalize="none" required></div>
+        <button class="btn btn-gold btn-block" id="btn">Continuar</button>
+      </form>
+      <form id="step2" class="hide">
+        <p class="sub">Seu usuário de acesso ADM é:</p>
+        <div class="field"><label for="username">Usuário ADM</label><select class="input" id="username" name="username"></select></div>
+        <div class="field"><label for="password">Nova senha</label><input class="input" id="password" name="password" type="password" minlength="6" autocomplete="new-password" required></div>
+        <div class="field"><label for="password2">Repita a nova senha</label><input class="input" id="password2" name="password2" type="password" minlength="6" autocomplete="new-password" required></div>
+        <button class="btn btn-gold btn-block" id="btn2">Salvar nova senha e entrar</button>
+      </form>
+      <p class="hint" style="text-align:center;margin-top:18px"><a href="/login">Voltar para o login</a></p>
+    </div>
+  </section>
+</div>
+<script src="/js/common.js?v=9"></script>
+<script src="/js/recuperar.js?v=9"></script>
+<script src="/js/login-fx.js?v=9"></script>
+<script src="/js/vendor/motion.min.js?v=9"></script>
+<script src="/js/login-motion.js?v=9"></script>
+</body>
+</html>
