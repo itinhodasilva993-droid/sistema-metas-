@@ -1,5 +1,5 @@
 /* Música da tela de login.
-   - Toca /audio/musica.mp3 (trilha épica própria, sem direitos autorais) em loop.
+   - Toca /audio/musica-animada.mp3 (trilha animada própria, sem direitos autorais) em loop.
    - Para usar outra música, suba um arquivo chamado musica.mp3 em public/img.
    Celular e navegador só deixam tocar som depois do primeiro toque, então começa aí.
    Usa <audio>, que toca no iPhone mesmo com a chave do silencioso ligada.
@@ -15,7 +15,7 @@
   audio.preload = 'auto';
   audio.volume = 0.55;
   audio.setAttribute('playsinline', '');
-  audio.src = '/audio/musica.mp3';
+  audio.src = '/audio/musica-animada.mp3';
   // música personalizada (opcional)
   fetch('/img/musica.mp3', { method: 'HEAD' }).then((r) => {
     if (r.ok && (r.headers.get('content-type') || '').includes('audio')) {

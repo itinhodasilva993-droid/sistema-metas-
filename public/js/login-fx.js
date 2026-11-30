@@ -13,7 +13,7 @@
     const cv = sky.querySelector('canvas');
     const ctx = cv.getContext('2d');
     let W, H, dpr, cx, cy, R;
-    const title = document.querySelector('.hero-title');
+    const title = document.querySelector('.hero-title, .lx-brand');
 
     function place() {
       const mobile = innerWidth < 900;
@@ -82,6 +82,22 @@
       ctx.restore();
     }
 
+    let bolt = null, nextBolt = performance.now() + 2600;
+    function jag(x, y, tx, ty, n, amp) {
+      const pts = [];
+      for (let i = 0; i <= n; i++) { const k = i / n; pts.push([x + (tx - x) * k + (i && i < n ? (Math.random() - 0.5) * amp * (1 - k * 0.4) : 0), y + (ty - y) * k]); }
+      return pts;
+    }
+    function makeBolt(ox, oy, now) {
+      const sx = ox + (Math.random() - 0.5) * W * 0.7, tx = ox + (Math.random() - 0.5) * R * 1.2, ty = oy - R * 0.3;
+      const main = jag(sx, -20, tx, ty, 16, 70);
+      const paths = [main];
+      for (let b = 0; b < 2; b++) {
+        const i = 4 + ((Math.random() * 8) | 0), [bx, by] = main[i];
+        paths.push(jag(bx, by, bx + (Math.random() - 0.5) * 160, by + 60 + Math.random() * 90, 6, 30));
+      }
+      return { paths, t0: now };
+    }
     function frame(now) {
       if (!reduce) requestAnimationFrame(frame);
       const t = now;
@@ -144,6 +160,24 @@
         ctx.strokeStyle = `rgba(255,214,130,${0.5 * (1 - k)})`;
         ctx.lineWidth = 2 * (1 - k) + 0.5;
         ctx.beginPath(); ctx.ellipse(ox, oy, R * (1 + k * 3), R * (1 + k * 3) * 0.32, -0.2, 0, Math.PI * 2); ctx.stroke();
+      }
+
+      // raios dourados de vez em quando (como na referência)
+      if (!reduce && now > nextBolt) { bolt = makeBolt(ox, oy, now); nextBolt = now + 4500 + Math.random() * 5000; }
+      if (bolt) {
+        const age = now - bolt.t0;
+        if (age > 420) bolt = null;
+        else {
+          const a = (Math.random() > 0.35 ? 1 : 0.35) * (1 - age / 420);
+          ctx.fillStyle = `rgba(255,228,160,${0.07 * a})`; ctx.fillRect(0, 0, W, H);
+          bolt.paths.forEach((pts, bi) => {
+            [[10, 0.18], [4, 0.45], [1.6, 1]].forEach(([w, op]) => {
+              ctx.strokeStyle = bi ? `rgba(255,210,120,${op * a * 0.6})` : `rgba(255,244,210,${op * a})`;
+              ctx.lineWidth = bi ? w * 0.6 : w; ctx.lineJoin = 'round';
+              ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke();
+            });
+          });
+        }
       }
 
       // brasas subindo

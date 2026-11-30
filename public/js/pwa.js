@@ -89,6 +89,8 @@
     if (isIOS) iosSteps(); else genericSteps();
   }
 
+  window.MetasInstall = install;
+
   async function currentSub() {
     if (!pushSupported()) return null;
     const r = reg || (await navigator.serviceWorker.getRegistration('/'));

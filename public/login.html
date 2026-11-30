@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="pt-BR">
 <head>
-<title>Entrar · Sistema de Metas</title>
+<title>Entrar · Metas GR</title>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#060608">
@@ -14,37 +14,77 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/css/style.css?v=11">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@1,600;1,700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/style.css?v=12">
 </head>
-<body>
-<div class="auth">
-  <section class="auth-hero">
-    <h1 class="hero-title" aria-label="Metas GR"><span data-split>Metas</span> <span data-split>GR</span></h1>
-    <p>Foco, disciplina e meta batida. Envie seus perfis, acompanhe a avaliação e suba no ranking da semana.</p>
-  </section>
-  <section>
-    <div class="auth-card">
-      <img class="card-logo" src="/img/logo-gr.png" alt="GR">
-      <h2 class="gold-text">Bem-vinda de volta</h2>
-      <p class="sub">Entre com o usuário e a senha que você recebeu.</p>
-      <div class="alert err" id="err"></div>
-      <form id="login-form" autocomplete="on">
-        <div class="field"><label for="username">Usuário</label><input class="input" id="username" name="username" autocomplete="username" autocapitalize="none" required></div>
-        <div class="field"><label for="password">Senha</label><input class="input" id="password" name="password" type="password" autocomplete="current-password" required></div>
-        <button class="btn btn-gold btn-block" id="btn">Entrar</button>
-      </form>
-      <p class="hint" style="text-align:center;margin-top:18px">Esqueceu a senha? Peça ao ADM para redefinir. <a href="/recuperar-adm">Sou o ADM</a></p>
-    </div>
-  </section>
+<body class="lx-page">
+<!-- Abertura: o GR é desenhado, ganha cor e dá zoom para revelar o login -->
+<div id="intro" class="intro" aria-hidden="true">
+  <svg class="intro-logo" viewBox="0 0 300 160" role="img">
+    <defs>
+      <linearGradient id="ig" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#fff1b8"/><stop offset=".45" stop-color="#e8c25a"/><stop offset="1" stop-color="#a87a18"/>
+      </linearGradient>
+    </defs>
+    <text x="150" y="128" text-anchor="middle" class="intro-gr">GR</text>
+  </svg>
+  <div class="intro-name">Metas <span>GR</span></div>
+  <div class="intro-tag">Foco, disciplina e meta batida.</div>
+  <button type="button" class="intro-skip">Pular</button>
 </div>
-<script src="/js/common.js?v=11"></script>
-<script src="/js/pwa.js?v=11"></script>
-<script src="/js/auth.js?v=11"></script>
-<script src="/js/login-fx.js?v=11"></script>
-<script src="/js/vendor/motion.min.js?v=11"></script>
-<script src="/js/login-motion.js?v=11"></script>
-<script src="/js/login-music.js?v=11"></script>
-<script src="/js/real-media.js?v=11"></script>
+
+<main class="lx">
+  <header class="lx-top">
+    <div class="lx-brand"><img src="/img/logo-gr.png" alt=""><span>Metas <b>GR</b></span></div>
+    <h1 class="lx-title">Bem-vinda de volta.</h1>
+    <p class="lx-sub">Continue de onde parou: seus perfis e sua meta estão te esperando.</p>
+  </header>
+
+  <section class="auth-card lx-sheet">
+    <div class="lx-seg" role="tablist">
+      <span class="lx-seg-pill"></span>
+      <button type="button" role="tab" class="active" data-seg="entrar">Entrar</button>
+      <button type="button" role="tab" data-seg="ajuda">Esqueci a senha</button>
+    </div>
+
+    <div class="lx-pane" data-pane="entrar">
+      <div class="alert err" id="err"></div>
+      <form id="login-form" autocomplete="on" novalidate>
+        <div class="lx-field">
+          <label class="lx-input"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Zm0 2c-4.4 0-8 2.2-8 5v1h16v-1c0-2.8-3.6-5-8-5Z"/></svg>
+            <input id="username" name="username" placeholder="Usuário" autocomplete="username" autocapitalize="none" aria-label="Usuário"></label>
+          <div class="lx-hint">Digite seu usuário.</div>
+        </div>
+        <div class="lx-field">
+          <label class="lx-input"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 9h-1V7a4 4 0 0 0-8 0v2H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2Zm-7-2a2 2 0 1 1 4 0v2h-4V7Z"/></svg>
+            <input id="password" name="password" type="password" placeholder="Senha" autocomplete="current-password" aria-label="Senha">
+            <button type="button" class="lx-eye" aria-label="Mostrar senha"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5C6.5 5 2.7 9.4 1.5 12c1.2 2.6 5 7 10.5 7s9.3-4.4 10.5-7C21.3 9.4 17.5 5 12 5Zm0 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8Z"/></svg></button></label>
+          <div class="lx-hint">Digite sua senha.</div>
+        </div>
+        <div class="lx-row"><span>Conta criada pelo ADM</span><a href="#" data-seg-go="ajuda">Esqueceu a senha?</a></div>
+        <button class="btn btn-gold btn-block lx-btn" id="btn">Entrar</button>
+      </form>
+    </div>
+
+    <div class="lx-pane" data-pane="ajuda" hidden>
+      <p class="lx-help">Sua senha é criada pelo ADM. Fale com ele para receber uma senha nova. Assim que entrar, você pode trocar a senha no botão <b>Senha</b>.</p>
+      <button type="button" class="btn btn-gold btn-block lx-btn" data-seg-go="entrar">Voltar para entrar</button>
+    </div>
+
+    <div class="lx-or"><span>ou continue com</span></div>
+    <div class="lx-alts">
+      <a class="lx-alt" href="/recuperar-adm"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14a3 3 0 1 1 0-6 3 3 0 0 1 0 6Zm5.6-4A6 6 0 1 0 12.6 14H15v3h3v-3h2v-4h-7.4Z"/></svg>Sou o ADM</a>
+      <button type="button" class="lx-alt" data-install-app><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 1H7a2 2 0 0 0-2 2v18a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V3a2 2 0 0 0-2-2Zm-5 21a1.3 1.3 0 1 1 0-2.6 1.3 1.3 0 0 1 0 2.6ZM17 18H7V4h10v14Z"/></svg>Instalar app</button>
+    </div>
+    <p class="lx-foot">Ainda não tem conta? <b>Peça ao ADM</b></p>
+  </section>
+</main>
+<script src="/js/common.js?v=12"></script>
+<script src="/js/pwa.js?v=12"></script>
+<script src="/js/auth.js?v=12"></script>
+<script src="/js/login-fx.js?v=12"></script>
+<script src="/js/vendor/motion.min.js?v=12"></script>
+<script src="/js/login-page.js?v=12"></script>
+<script src="/js/login-music.js?v=12"></script>
 </body>
 </html>
