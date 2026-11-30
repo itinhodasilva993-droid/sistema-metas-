@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const express = require('express');
 const { D, ready, getSettings, setSetting } = require('./db');
 const U = require('./util');
+const Push = require('./push');
 
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -323,7 +324,46 @@ app.post('/api/member/submissions', requireMember, async (req, res) => {
       results.push({ input: line, handle: p.handle, ok: true });
     }
   });
-  res.json({ results, added: results.filter((r) => r.ok).length });
+  const added = results.filter((r) => r.ok);
+  res.json({ results, added: added.length });
+  if (added.length) {
+    const pending = await D.get("SELECT COUNT(*) AS c FROM submissions WHERE status = 'pending'").catch(() => ({ c: 0 }));
+    const who = req.user.name || req.user.username;
+    Push.notifyAdmins({
+      title: added.length === 1 ? 'Novo perfil para avaliar' : `${added.length} perfis novos para avaliar`,
+      body: added.length === 1 ? `${who} enviou @${added[0].handle}. Na fila: ${pending.c}.` : `${who} enviou ${added.length} perfis. Na fila: ${pending.c}.`,
+      url: '/admin#avaliacao', tag: 'novo-perfil',
+    });
+  }
+});
+
+// Perfis avaliados desde a última visita (aviso dentro do painel)
+app.get('/api/member/updates', requireMember, async (req, res) => {
+  const since = Math.max(0, parseInt(req.query.since, 10) || 0);
+  const items = await D.all(`SELECT handle, status, note, reviewed_at FROM submissions
+    WHERE user_id = ? AND status IN ('approved', 'rejected') AND reviewed_at > ? ORDER BY reviewed_at DESC LIMIT 50`, req.user.id, since);
+  res.json({ items, now: Date.now() });
+});
+
+// ---------------- Notificações ----------------
+app.get('/api/push/key', requireAuth, async (req, res) => {
+  res.json({ publicKey: await Push.publicKey(), devices: await Push.countFor(req.user.id) });
+});
+app.post('/api/push/subscribe', requireAuth, async (req, res) => {
+  try { await Push.subscribe(req.user.id, (req.body || {}).subscription, req.get('user-agent')); }
+  catch (e) { return bad(res, e.message); }
+  res.json({ ok: true, devices: await Push.countFor(req.user.id) });
+});
+app.post('/api/push/unsubscribe', requireAuth, async (req, res) => {
+  await Push.unsubscribe(req.user.id, (req.body || {}).endpoint);
+  res.json({ ok: true });
+});
+app.post('/api/push/test', requireAuth, async (req, res) => {
+  const admin = req.user.role === 'admin';
+  const n = await Push.notifyUser(req.user.id, admin
+    ? { title: 'Notificações ativadas ✅', body: 'É assim que vai chegar quando uma participante enviar um perfil.', url: '/admin#avaliacao', tag: 'teste' }
+    : { title: 'Notificações ativadas ✅', body: 'Você vai receber um aviso quando seus perfis forem aprovados ou reprovados.', url: '/painel#envios', tag: 'teste' });
+  res.json({ ok: true, sent: n });
 });
 
 // ---------------- Ranking (ADM e participantes) ----------------
@@ -457,8 +497,22 @@ app.post('/api/admin/submissions/review', requireAdmin, async (req, res) => {
   if (!['approved', 'rejected', 'pending'].includes(status)) return bad(res, 'Status inválido.');
   const list = (Array.isArray(ids) ? ids : [ids]).map((x) => parseInt(x, 10)).filter(Boolean).slice(0, 500);
   if (!list.length) return bad(res, 'Nenhum perfil selecionado.');
-  const n = await review(list, status, status === 'pending' ? null : String(note || '').slice(0, 300), req.user.id);
+  const before = status === 'pending' ? [] : await D.all(`SELECT id, user_id, handle FROM submissions WHERE status != ? AND id IN (${list.map(() => '?').join(',')})`, status, ...list);
+  const cleanNote = status === 'pending' ? null : String(note || '').slice(0, 300);
+  const n = await review(list, status, cleanNote, req.user.id);
   res.json({ ok: true, updated: n });
+  // avisa cada participante sobre os perfis dela que mudaram
+  const byUser = new Map();
+  for (const r of before) { if (!byUser.has(r.user_id)) byUser.set(r.user_id, []); byUser.get(r.user_id).push(r.handle); }
+  for (const [uid, handles] of byUser) {
+    const ok = status === 'approved', one = handles.length === 1;
+    Push.notifyUser(uid, {
+      title: ok ? (one ? 'Perfil aprovado ✅' : `${handles.length} perfis aprovados ✅`) : (one ? 'Perfil reprovado ❌' : `${handles.length} perfis reprovados ❌`),
+      body: (one ? `@${handles[0]} foi ${ok ? 'aprovado' : 'reprovado'}.` : `${handles.slice(0, 3).map((h) => '@' + h).join(', ')}${handles.length > 3 ? ' e outros' : ''} foram ${ok ? 'aprovados' : 'reprovados'}.`)
+        + (ok ? ' Já conta na sua meta!' : (cleanNote ? ` Motivo: ${cleanNote}` : '')),
+      url: '/painel#envios', tag: 'avaliacao-' + status,
+    });
+  }
 });
 
 app.delete('/api/admin/submissions/:id', requireAdmin, async (req, res) => {
@@ -524,6 +578,8 @@ app.get('/painel', async (req, res, next) => {
   next();
 }, page('painel.html'));
 
+app.get('/sw.js', (req, res) => { res.set('Cache-Control', 'no-cache'); res.set('Service-Worker-Allowed', '/'); res.sendFile(path.join(PUBLIC, 'sw.js')); });
+app.get('/manifest.webmanifest', (req, res) => { res.type('application/manifest+json'); res.set('Cache-Control', 'no-cache'); res.sendFile(path.join(PUBLIC, 'manifest.webmanifest')); });
 app.use(express.static(PUBLIC, { index: false, maxAge: IS_PROD ? '1h' : 0 }));
 app.use((req, res) => res.status(404).sendFile(path.join(PUBLIC, '404.html')));
 

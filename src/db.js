@@ -51,6 +51,15 @@ const SCHEMA = [
     created_at INTEGER NOT NULL
   )`,
   'CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)',
+  'CREATE TABLE IF NOT EXISTS secrets (key TEXT PRIMARY KEY, value TEXT)',
+  `CREATE TABLE IF NOT EXISTS push_subs (
+    endpoint TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    ua TEXT,
+    created_at INTEGER NOT NULL
+  )`,
 ];
 
 const DEFAULT_SETTINGS = {
