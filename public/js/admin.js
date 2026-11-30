@@ -41,7 +41,7 @@
       // perfil novo chegou com o painel aberto: toca o alerta (se o push já não tocou)
       if (lastPending !== null && d.total > lastPending && Date.now() - lastPushAt > 40000) {
         if (window.MetasAlert) window.MetasAlert();
-        A.toast(`🔔 ${d.total - lastPending === 1 ? 'Novo perfil para avaliar' : (d.total - lastPending) + ' perfis novos para avaliar'}`, 'ok');
+        A.toast(`🔔 ${d.total - lastPending === 1 ? 'Perfil pra ser avaliado ⚠' : (d.total - lastPending) + ' perfis pra serem avaliados ⚠'}`, 'ok');
       }
       lastPending = d.total;
     } catch { /* silencioso */ }

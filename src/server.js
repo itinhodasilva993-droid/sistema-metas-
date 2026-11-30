@@ -333,7 +333,7 @@ app.post('/api/member/submissions', requireMember, async (req, res) => {
     const pending = await D.get("SELECT COUNT(*) AS c FROM submissions WHERE status = 'pending'").catch(() => ({ c: 0 }));
     const who = req.user.name || req.user.username;
     Push.notifyAdmins({
-      title: added.length === 1 ? 'Novo perfil para avaliar' : `${added.length} perfis novos para avaliar`,
+      title: added.length === 1 ? 'Perfil pra ser avaliado ⚠' : `${added.length} perfis pra serem avaliados ⚠`,
       body: added.length === 1 ? `${who} enviou @${added[0].handle}. Na fila: ${pending.c}.` : `${who} enviou ${added.length} perfis. Na fila: ${pending.c}.`,
       url: '/admin#avaliacao', tag: 'novo-perfil',
     });
