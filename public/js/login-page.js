@@ -92,6 +92,13 @@
       pw.focus();
     });
 
+    // aviso de Caps Lock (no PC é a causa mais comum de "senha errada")
+    const caps = $('.lx-caps');
+    if (caps && pw) ['keydown', 'keyup'].forEach((ev) => pw.addEventListener(ev, (e) => {
+      if (e.getModifierState) caps.hidden = !e.getModifierState('CapsLock');
+    }));
+    if (caps && pw) pw.addEventListener('blur', () => { caps.hidden = true; });
+
     // validação: campos vazios ficam vermelhos com aviso embaixo
     const form = $('#login-form');
     const fields = [$('#username'), $('#password')];

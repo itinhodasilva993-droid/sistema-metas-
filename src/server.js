@@ -220,7 +220,10 @@ app.post('/api/login', async (req, res) => {
   const key = `${req.ip}|${uname}`;
   if (tooMany(key)) return bad(res, 'Muitas tentativas. Aguarde 15 minutos e tente de novo.', 429);
   const user = await D.get('SELECT * FROM users WHERE username = ?', uname);
-  if (!user || !U.verifyPassword(String(password || ''), user.password_hash)) {
+  const pw = String(password || '');
+  // aceita também a senha sem espaços sobrando no começo/fim (autocompletar do PC às vezes coloca)
+  const okPw = user && (U.verifyPassword(pw, user.password_hash) || (pw.trim() !== pw && U.verifyPassword(pw.trim(), user.password_hash)));
+  if (!okPw) {
     failAttempt(key);
     return bad(res, 'Usuário ou senha incorretos.', 401);
   }
@@ -554,7 +557,7 @@ app.delete('/api/admin/tiers/:id', requireAdmin, async (req, res) => {
 app.use('/api', (req, res) => bad(res, 'Rota não encontrada.', 404));
 
 // ---------------- Páginas ----------------
-const page = (file) => (req, res) => res.sendFile(path.join(PUBLIC, file));
+const page = (file) => (req, res) => { res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate'); res.sendFile(path.join(PUBLIC, file)); };
 app.get('/', async (req, res) => {
   if ((await needsSetup())) return res.redirect('/setup');
   if (!req.user) return res.redirect('/login');

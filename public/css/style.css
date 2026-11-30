@@ -558,3 +558,6 @@ img, svg, video, canvas { max-width: 100%; }
 .intro-skip { position: absolute; bottom: calc(24px + env(safe-area-inset-bottom)); right: 20px; background: none; border: 1px solid rgba(212,175,55,.35);
   color: #cdbf9a; border-radius: 999px; padding: 8px 16px; font: 500 13px Inter, sans-serif; cursor: pointer; }
 .has-intro .music-btn { opacity: 0; }
+
+/* v12.1: aviso de Caps Lock */
+.lx-caps { color: #9a6b00; font-size: 12px; margin: 6px 4px 0; font-weight: 600; }

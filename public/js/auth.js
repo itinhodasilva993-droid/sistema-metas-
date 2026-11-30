@@ -22,7 +22,7 @@
         if (window.onLoginSuccess) await window.onLoginSuccess();
         location.href = r.redirect;
       } catch (ex) {
-        showErr(ex.message);
+        showErr(/incorretos/.test(ex.message) ? ex.message + ' Se o navegador preencheu sozinho, apague a senha e digite de novo.' : ex.message);
         if (window.onLoginError) window.onLoginError();
         btn.disabled = false; btn.textContent = 'Entrar';
       }
