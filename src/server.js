@@ -7,6 +7,7 @@ const U = require('./util');
 const Push = require('./push');
 const Jobs = require('./jobs');
 const WA = require('./whatsapp');
+const INF = require('./influ');
 
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -693,6 +694,14 @@ app.post('/api/admin/whatsapp/token', requireAdmin, async (req, res) => {
   await WA.rotateToken();
   res.json(await WA.overview(req.query.day, siteOrigin(req)));
 });
+
+// ---------- Margem das influ (só ADM) ----------
+app.get('/api/admin/influ', requireAdmin, async (req, res) => res.json(await INF.overview()));
+app.post('/api/admin/influ', requireAdmin, async (req, res) => waSend(res, await INF.createInflu(req.body || {})));
+app.patch('/api/admin/influ/:id', requireAdmin, async (req, res) => waSend(res, await INF.updateInflu(parseInt(req.params.id, 10), req.body || {})));
+app.delete('/api/admin/influ/:id', requireAdmin, async (req, res) => waSend(res, await INF.deleteInflu(parseInt(req.params.id, 10))));
+app.post('/api/admin/influ/:id/stats', requireAdmin, async (req, res) => waSend(res, await INF.saveStats(parseInt(req.params.id, 10), req.body || {}, req.user.id)));
+app.delete('/api/admin/influ/stats/:id', requireAdmin, async (req, res) => waSend(res, await INF.deleteStats(parseInt(req.params.id, 10))));
 
 app.use('/api', (req, res) => bad(res, 'Rota não encontrada.', 404));
 

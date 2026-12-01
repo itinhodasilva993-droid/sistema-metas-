@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/css/style.css?v=28">
+<link rel="stylesheet" href="/css/style.css?v=30">
 </head>
 <body data-app-bar data-push>
 <div class="app">
@@ -35,6 +35,7 @@
   <button class="tab" data-view="ranking">Ranking</button>
   <button class="tab" data-view="historico">Histórico</button>
   <button class="tab" data-view="whatsapp">Prospects</button>
+  <button class="tab" data-view="influ">Margem das influ</button>
   <button class="tab" data-view="config">Metas e ajustes</button>
 </nav>
 <main>
@@ -120,6 +121,17 @@
     </div>
   </section>
 
+  <!-- MARGEM DAS INFLU (só ADM) -->
+  <section class="view" id="view-influ">
+    <div class="page-head"><div><h1 class="gold-text">Margem das influ</h1><p>Seguidores, quem vê os stories e quem visita o perfil. Lance os números e acompanhe a evolução.</p></div>
+      <button class="btn btn-gold" id="inf-new">+ Nova influ</button></div>
+    <div class="grid g-4 stats-grid" id="inf-stats"></div>
+    <div class="card mt inf-tip" id="inf-tip">
+      <b>Onde ver os números no Instagram:</b> no perfil da influ, toque em <b>Painel profissional</b> → <b>Insights</b> (últimos 7 dias). Stories: abra o story e arraste pra cima para ver quantas pessoas viram. Pode digitar <b>12500</b> ou <b>12,5 mil</b>.
+    </div>
+    <div class="inf-grid mt" id="inf-list"></div>
+  </section>
+
   <!-- CONFIG -->
   <section class="view" id="view-config">
     <div class="page-head"><div><h1 class="gold-text">Metas e ajustes</h1><p>Defina a meta semanal, as metas extras e o recado para a equipe.</p></div></div>
@@ -160,8 +172,8 @@
   <div class="footer">SISTEMA DE METAS</div>
 </main>
 </div>
-<script src="/js/common.js?v=28"></script>
-<script src="/js/pwa.js?v=28"></script>
-<script src="/js/admin.js?v=28"></script>
+<script src="/js/common.js?v=30"></script>
+<script src="/js/pwa.js?v=30"></script>
+<script src="/js/admin.js?v=30"></script>
 </body>
 </html>

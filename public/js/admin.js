@@ -18,6 +18,7 @@
     historico: loadHistory,
     config: loadConfig,
     whatsapp: loadWhatsApp,
+    influ: loadInflu,
   };
 
   document.addEventListener('DOMContentLoaded', async () => {
@@ -28,7 +29,7 @@
     await loadUsersQuiet();
     refreshBadge();
     setInterval(refreshBadge, 30000);
-    wireQueue(); wireHistory(); wireRanking(); wireConfig(); wireWhatsApp();
+    wireQueue(); wireHistory(); wireRanking(); wireConfig(); wireWhatsApp(); wireInflu();
     $('#btn-new-user').addEventListener('click', newUserModal);
   });
 
@@ -504,6 +505,195 @@
       try { await api(`/api/admin/whatsapp/profiles/${id}/status`, { method: 'POST', body: { status: s.value } }); toast('Status salvo ✔', 'ok'); }
       catch (e) { toast(e.message, 'err'); loadWaProfiles(); }
     }));
+  }
+
+  // ---------------- MARGEM DAS INFLU ----------------
+  const INF_M = [
+    { k: 'followers', t: 'Seguidores', i: '👥' },
+    { k: 'story_views', t: 'Viram os stories', i: '👁' },
+    { k: 'profile_views', t: 'Visitas ao perfil', i: '🔎' },
+    { k: 'reach', t: 'Alcance', i: '📡' },
+  ];
+  const infState = { data: null };
+  const nf = new Intl.NumberFormat('pt-BR');
+  const nfc = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
+  const fmtN = (v) => (v == null ? '—' : v >= 100000 ? nfc.format(v) : nf.format(v));
+  const fmtDay = (d) => { const [y, m, dd] = d.split('-'); return `${dd}/${m}${y !== String(new Date().getFullYear()) ? '/' + y.slice(2) : ''}`; };
+  function deltaPill(v, base) {
+    if (v == null) return '<span class="inf-d none">sem comparação</span>';
+    const pct = base ? ` (${v >= 0 ? '+' : ''}${(Math.round((v / base) * 1000) / 10).toString().replace('.', ',')}%)` : '';
+    if (v === 0) return `<span class="inf-d eq">= igual${pct}</span>`;
+    return `<span class="inf-d ${v > 0 ? 'up' : 'down'}">${v > 0 ? '▲ +' : '▼ '}${nf.format(v)}${pct}</span>`;
+  }
+  function lineChart(series, key, { w = 320, h = 70, axes = false } = {}) {
+    const pts = series.filter((p) => p[key] != null);
+    if (pts.length < 2) return `<div class="inf-nochart">${pts.length ? 'Lance mais um dia para ver o gráfico' : 'Sem números ainda'}</div>`;
+    const padL = axes ? 46 : 4, padR = 6, padT = 8, padB = axes ? 22 : 6;
+    const vs = pts.map((p) => p[key]);
+    let lo = Math.min(...vs), hi = Math.max(...vs);
+    if (lo === hi) { lo -= 1; hi += 1; }
+    const t0 = Date.parse(pts[0].day), t1 = Date.parse(pts[pts.length - 1].day);
+    const X = (d) => padL + ((Date.parse(d) - t0) / (t1 - t0 || 1)) * (w - padL - padR);
+    const Y = (v) => padT + (1 - (v - lo) / (hi - lo)) * (h - padT - padB);
+    const line = pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.day).toFixed(1)},${Y(p[key]).toFixed(1)}`).join('');
+    const area = `${line}L${X(pts[pts.length - 1].day).toFixed(1)},${h - padB}L${X(pts[0].day).toFixed(1)},${h - padB}Z`;
+    const gid = 'g' + Math.random().toString(36).slice(2, 8);
+    let ax = '';
+    if (axes) {
+      ax = [hi, (hi + lo) / 2, lo].map((v) => `<line x1="${padL}" x2="${w - padR}" y1="${Y(v)}" y2="${Y(v)}" class="gl"/><text x="${padL - 6}" y="${Y(v) + 4}" text-anchor="end">${fmtN(Math.round(v))}</text>`).join('');
+      const step = Math.max(1, Math.ceil(pts.length / 6));
+      ax += pts.filter((_, i) => i % step === 0 || i === pts.length - 1).map((p) => `<text x="${X(p.day)}" y="${h - 6}" text-anchor="middle">${fmtDay(p.day)}</text>`).join('');
+    }
+    const dots = axes ? pts.map((p) => `<circle cx="${X(p.day)}" cy="${Y(p[key])}" r="3"><title>${fmtDay(p.day)}: ${nf.format(p[key])}</title></circle>`).join('')
+      : `<circle cx="${X(pts[pts.length - 1].day)}" cy="${Y(pts[pts.length - 1][key])}" r="3"/>`;
+    return `<svg class="inf-chart" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="Evolução">
+      <defs><linearGradient id="${gid}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#d4af37" stop-opacity=".35"/><stop offset="1" stop-color="#d4af37" stop-opacity="0"/></linearGradient></defs>
+      ${ax}<path d="${area}" fill="url(#${gid})"/><path d="${line}" class="ln"/>${dots}</svg>`;
+  }
+  function wireInflu() {
+    $('#inf-new').addEventListener('click', () => editInflu(null));
+  }
+  async function loadInflu() {
+    let d;
+    try { d = await api('/api/admin/influ'); } catch (e) { toast(e.message, 'err'); return; }
+    infState.data = d;
+    const t = d.totals;
+    $('#inf-stats').innerHTML = [
+      ['Seguidores somados', fmtN(t.followers), t.followersDelta ? `${t.followersDelta > 0 ? '▲ +' : '▼ '}${nf.format(t.followersDelta)} na semana` : 'todas as influ ativas', '👥'],
+      ['Viram os stories', fmtN(t.storyViews), 'último lançamento de cada uma', '👁'],
+      ['Visitas ao perfil', fmtN(t.profileViews), 'último lançamento de cada uma', '🔎'],
+      ['Atualizadas hoje', `${t.updatedToday}/${t.influ}`, 'influ com números de hoje', '📅'],
+    ].map(([k, v, s, i]) => `<div class="card stat"><div class="ico">${i}</div><div class="k">${k}</div><div class="v gold-text">${v}</div><div class="s">${s}</div></div>`).join('');
+    const box = $('#inf-list');
+    if (!d.items.length) {
+      box.innerHTML = '<div class="card empty" style="grid-column:1/-1"><div class="e">📈</div>Nenhuma influ ainda. Toque em <b>+ Nova influ</b> para começar.</div>';
+      return;
+    }
+    box.innerHTML = d.items.map((i) => {
+      const L = i.last || {};
+      const P = i.prev || {};
+      const stale = i.last && i.last.day < shiftDayJs(d.today, -7);
+      return `<div class="card inf-card ${i.active ? '' : 'off'}" data-id="${i.id}">
+        <div class="inf-top"><div class="avatar">${esc(A.initials(i.name))}</div>
+          <div style="min-width:0;flex:1"><div class="inf-name">${esc(i.name)}${i.active ? '' : ' <span class="status repetido">pausada</span>'}</div>
+            <div class="inf-h">${igLink('https://www.instagram.com/' + i.handle + '/', i.handle)}</div></div>
+          <button class="btn btn-ghost btn-sm" data-edit title="Editar">✎</button></div>
+        <div class="inf-when ${stale ? 'stale' : ''}">${i.last ? `Atualizado em ${fmtDay(i.last.day)}${i.last.day === d.today ? ' (hoje)' : ''}${i.prev ? ` · comparando com ${fmtDay(i.prev.day)}` : ''}${stale ? ' · faz mais de 7 dias' : ''}` : 'Ainda sem números'}</div>
+        <div class="inf-big"><span class="gold-text">${fmtN(L.followers)}</span> <small>seguidores</small></div>
+        ${deltaPill(i.delta.followers, P.followers)}
+        <div class="inf-spark">${lineChart(i.series, 'followers')}</div>
+        <div class="inf-ms">${INF_M.slice(1).map((m) => `<div class="inf-m"><div class="k">${m.i} ${m.t}</div><div class="v">${fmtN(L[m.k])}</div>${i.delta[m.k] != null ? deltaPill(i.delta[m.k], P[m.k]) : ''}</div>`).join('')}</div>
+        <div class="row inf-btns"><button class="btn btn-gold btn-sm grow" data-add>+ Lançar números</button><button class="btn btn-ghost btn-sm grow" data-hist>Ver evolução</button></div>
+      </div>`;
+    }).join('');
+    box.querySelectorAll('.inf-card').forEach((el) => {
+      const inf = d.items.find((x) => x.id === Number(el.dataset.id));
+      el.querySelector('[data-edit]').addEventListener('click', () => editInflu(inf));
+      el.querySelector('[data-add]').addEventListener('click', () => statsModal(inf));
+      el.querySelector('[data-hist]').addEventListener('click', () => histModal(inf));
+    });
+  }
+  function shiftDayJs(day, n) {
+    const [y, m, d] = day.split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+  }
+  function editInflu(inf) {
+    modal(`<h2>${inf ? 'Editar influ' : 'Nova influ'}</h2><div class="alert err" data-err></div>
+      <form data-f>
+        <div class="field"><label>Nome</label><input class="input" name="name" value="${esc(inf ? inf.name : '')}" required maxlength="60" placeholder="Ex.: Ana"></div>
+        <div class="field"><label>@ ou link do Instagram</label><input class="input" name="handle" value="${esc(inf ? '@' + inf.handle : '')}" required placeholder="@perfil" autocapitalize="off" autocorrect="off"></div>
+        <div class="field"><label>Observação (opcional)</label><input class="input" name="note" value="${esc(inf && inf.note ? inf.note : '')}" maxlength="200"></div>
+        ${inf ? `<div class="field"><label>Situação</label><select class="input" name="active"><option value="1" ${inf.active ? 'selected' : ''}>Ativa (entra nos totais)</option><option value="0" ${inf.active ? '' : 'selected'}>Pausada</option></select></div>` : ''}
+        <div class="foot" style="justify-content:space-between">${inf ? '<button type="button" class="btn btn-bad btn-sm" data-del>Apagar</button>' : '<span></span>'}
+          <div class="row"><button type="button" class="btn btn-ghost" data-close>Cancelar</button><button class="btn btn-gold">Salvar</button></div></div>
+      </form>`, {
+      onOpen: (m, close) => {
+        const f = m.querySelector('[data-f]');
+        f.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const body = { name: f.elements.name.value, handle: f.elements.handle.value, note: f.elements.note.value };
+          if (inf) body.active = f.elements.active.value === '1';
+          try {
+            await api('/api/admin/influ' + (inf ? '/' + inf.id : ''), { method: inf ? 'PATCH' : 'POST', body });
+            close(); toast(inf ? 'Influ salva ✔' : 'Influ adicionada ✔ Agora lance os números.', 'ok'); loadInflu();
+          } catch (ex) { const er = m.querySelector('[data-err]'); er.textContent = ex.message; er.classList.add('show'); }
+        });
+        const del = m.querySelector('[data-del]');
+        if (del) del.addEventListener('click', async () => {
+          close();
+          if (!(await confirmBox(`Apagar ${inf.name} e todo o histórico de números dela?`, 'Apagar', true))) return;
+          try { await api('/api/admin/influ/' + inf.id, { method: 'DELETE' }); toast('Influ apagada', 'ok'); loadInflu(); } catch (ex) { toast(ex.message, 'err'); }
+        });
+      },
+    });
+  }
+  function statsModal(inf, day) {
+    const today = infState.data.today;
+    const pick = (d) => inf.series.find((s) => s.day === d);
+    const ex = pick(day || today);
+    const L = inf.last || {};
+    modal(`<h2>Lançar números</h2><p class="muted" style="margin-top:-6px">${esc(inf.name)} · @${esc(inf.handle)}</p><div class="alert err" data-err></div>
+      <form data-f>
+        <div class="field"><label>Dia</label><input class="input" type="date" name="day" value="${day || today}" max="${today}" required></div>
+        <div class="alert ok" data-ex style="${ex ? '' : 'display:none'}">Esse dia já tem números. Salvar vai substituir.</div>
+        <div class="grid g-2 inf-form">${INF_M.map((m) => `<div class="field"><label>${m.i} ${m.t}</label><input class="input" name="${m.k}" inputmode="decimal" placeholder="${L[m.k] != null ? 'último: ' + nf.format(L[m.k]) : 'Ex.: 12500'}" value="${ex && ex[m.k] != null ? ex[m.k] : ''}"></div>`).join('')}</div>
+        <div class="hint">Pode deixar em branco o que não tiver. Aceita 12500, 12.500 ou 12,5 mil.</div>
+        <div class="field mt"><label>Observação (opcional)</label><input class="input" name="note" maxlength="200" placeholder="Ex.: fez publi da marca X" value="${esc(ex && ex.note ? ex.note : '')}"></div>
+        <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancelar</button><button class="btn btn-gold">Salvar</button></div>
+      </form>`, {
+      onOpen: (m, close) => {
+        const f = m.querySelector('[data-f]');
+        f.elements.day.addEventListener('change', () => {
+          const e2 = pick(f.elements.day.value);
+          m.querySelector('[data-ex]').style.display = e2 ? '' : 'none';
+          for (const x of INF_M) f.elements[x.k].value = e2 && e2[x.k] != null ? e2[x.k] : '';
+          f.elements.note.value = e2 && e2.note ? e2.note : '';
+        });
+        f.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          try {
+            await api(`/api/admin/influ/${inf.id}/stats`, { method: 'POST', body: Object.fromEntries(new FormData(f)) });
+            close(); toast('Números salvos ✔', 'ok'); loadInflu();
+          } catch (ex2) { const er = m.querySelector('[data-err]'); er.textContent = ex2.message; er.classList.add('show'); }
+        });
+      },
+    });
+  }
+  function histModal(inf) {
+    let metric = 'followers';
+    const rows = inf.series.slice().reverse();
+    modal(`<h2>Evolução · ${esc(inf.name)}</h2><p class="muted" style="margin-top:-6px">@${esc(inf.handle)}</p>
+      <div class="seg inf-seg" data-seg>${INF_M.map((m) => `<button data-m="${m.k}" class="${m.k === metric ? 'active' : ''}">${m.t}</button>`).join('')}</div>
+      <div class="inf-bigchart" data-chart></div>
+      <div class="table-wrap" style="max-height:300px;overflow:auto"><table class="inf-table">
+        <thead><tr><th>Dia</th><th>Seguid.</th><th>Stories</th><th>Visitas</th><th>Alcance</th><th></th></tr></thead>
+        <tbody>${rows.length ? rows.map((r, idx) => {
+          const prev = rows[idx + 1];
+          const df = prev && r.followers != null && prev.followers != null ? r.followers - prev.followers : null;
+          return `<tr data-id="${r.id}" data-day="${r.day}"><td><b>${fmtDay(r.day)}</b>${r.note ? `<span class="rep-note">${esc(r.note)}</span>` : ''}</td>
+            <td>${fmtN(r.followers)}${df ? `<span class="rep-note ${df > 0 ? 'up' : 'down'}">${df > 0 ? '+' : ''}${nf.format(df)}</span>` : ''}</td>
+            <td>${fmtN(r.story_views)}</td><td>${fmtN(r.profile_views)}</td><td>${fmtN(r.reach)}</td>
+            <td class="nowrap"><button class="btn btn-ghost btn-sm" data-ed title="Corrigir">✎</button> <button class="btn btn-bad btn-sm" data-rm title="Apagar">✕</button></td></tr>`;
+        }).join('') : '<tr><td colspan="6"><div class="empty">Sem números ainda.</div></td></tr>'}</tbody></table></div>
+      <div class="foot"><button type="button" class="btn btn-ghost" data-close>Fechar</button><button class="btn btn-gold" data-add>+ Lançar números</button></div>`, {
+      onOpen: (m, close) => {
+        const draw = () => { const c = m.querySelector('[data-chart]'); c.innerHTML = lineChart(inf.series, metric, { w: Math.max(260, c.clientWidth || 640), h: c.clientHeight || 220, axes: true }); };
+        draw();
+        m.querySelectorAll('[data-seg] button').forEach((b) => b.addEventListener('click', () => {
+          metric = b.dataset.m;
+          m.querySelectorAll('[data-seg] button').forEach((x) => x.classList.toggle('active', x === b));
+          draw();
+        }));
+        m.querySelector('[data-add]').addEventListener('click', () => { close(); statsModal(inf); });
+        m.querySelectorAll('[data-ed]').forEach((b) => b.addEventListener('click', () => { close(); statsModal(inf, b.closest('tr').dataset.day); }));
+        m.querySelectorAll('[data-rm]').forEach((b) => b.addEventListener('click', async () => {
+          const tr = b.closest('tr');
+          close();
+          if (!(await confirmBox(`Apagar os números do dia ${fmtDay(tr.dataset.day)}?`, 'Apagar', true))) return;
+          try { await api('/api/admin/influ/stats/' + tr.dataset.id, { method: 'DELETE' }); toast('Apagado', 'ok'); loadInflu(); } catch (ex) { toast(ex.message, 'err'); }
+        }));
+      },
+    });
   }
 
   // ---------------- CONFIG ----------------
