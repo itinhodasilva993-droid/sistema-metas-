@@ -1,0 +1,324 @@
+'use strict';
+/**
+ * Bot dos grupos de WhatsApp (só o ADM vê).
+ *
+ * A Z-API (ou Evolution API) manda cada mensagem recebida para /webhook/whatsapp?token=...
+ * O sistema procura perfis do Instagram (@perfil ou link) e salva com o grupo, quem mandou e a hora.
+ *  - Conversas privadas, mensagens do próprio número e grupos desligados são ignorados.
+ *  - Grupo novo entra DESLIGADO (o ADM liga só os grupos das meninas).
+ *  - Perfil já mandado antes (no WhatsApp ou no site) entra como "repetido" e não conta na meta do dia.
+ *  - Fica separado da meta semanal de 140 (não entra na fila de Avaliação nem no ranking).
+ */
+const crypto = require('node:crypto');
+const { D } = require('./db');
+const U = require('./util');
+
+const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS wa_groups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    chat_id TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    custom_name INTEGER NOT NULL DEFAULT 0,
+    daily_goal INTEGER NOT NULL DEFAULT 5,
+    active INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    last_seen_at INTEGER
+  )`,
+  `CREATE TABLE IF NOT EXISTS wa_profiles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id INTEGER NOT NULL REFERENCES wa_groups(id) ON DELETE CASCADE,
+    handle TEXT NOT NULL COLLATE NOCASE,
+    url TEXT NOT NULL,
+    sender_name TEXT,
+    sender_phone TEXT,
+    message_id TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'novo' CHECK (status IN ('novo','aprovado','reprovado','abordado')),
+    repeated INTEGER NOT NULL DEFAULT 0,
+    repeat_note TEXT,
+    reviewed_at INTEGER,
+    reviewed_by INTEGER REFERENCES users(id) ON DELETE SET NULL
+  )`,
+  'CREATE UNIQUE INDEX IF NOT EXISTS ux_wa_profiles_msg ON wa_profiles(message_id, handle)',
+  'CREATE INDEX IF NOT EXISTS ix_wa_profiles_created ON wa_profiles(created_at)',
+  'CREATE INDEX IF NOT EXISTS ix_wa_profiles_handle ON wa_profiles(handle, repeated)',
+];
+
+let schemaReady = null;
+function ensureSchema() {
+  if (!schemaReady) {
+    schemaReady = (async () => { for (const s of SCHEMA) await D.run(s); })();
+    schemaReady.catch(() => { schemaReady = null; });
+  }
+  return schemaReady;
+}
+
+// ---------------- Senha do webhook ----------------
+async function webhookToken() {
+  if (process.env.WHATSAPP_WEBHOOK_TOKEN) return process.env.WHATSAPP_WEBHOOK_TOKEN;
+  const row = await D.get("SELECT value FROM secrets WHERE key = 'wa_webhook_token'");
+  if (row && row.value) return row.value;
+  const t = crypto.randomBytes(20).toString('hex');
+  await D.run("INSERT OR IGNORE INTO secrets (key, value) VALUES ('wa_webhook_token', ?)", t);
+  return (await D.get("SELECT value FROM secrets WHERE key = 'wa_webhook_token'")).value;
+}
+async function rotateToken() {
+  const t = crypto.randomBytes(20).toString('hex');
+  await D.run("INSERT INTO secrets (key, value) VALUES ('wa_webhook_token', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", t);
+  return t;
+}
+function sameSecret(a, b) {
+  const x = Buffer.from(String(a || '')), y = Buffer.from(String(b || ''));
+  return x.length === y.length && x.length > 0 && crypto.timingSafeEqual(x, y);
+}
+
+// ---------------- Achar perfis do Instagram no texto ----------------
+const LINK_RE = /(?:https?:\/\/)?(?:www\.|m\.)?(?:instagram\.com|instagr\.am)\/[^\s<>"')\]]+/gi;
+// @perfil no começo ou depois de espaço/pontuação (não pega e-mail como maria@gmail.com)
+const AT_RE = /(^|[^a-zA-Z0-9._@])@([a-zA-Z0-9._]{1,30})/g;
+
+function extractHandles(text) {
+  const out = [];
+  const seen = new Set();
+  const add = (p) => { if (p && !p.error && !seen.has(p.handle)) { seen.add(p.handle); out.push(p); } };
+  let s = String(text || '');
+  for (const m of s.match(LINK_RE) || []) add(U.parseInstagram(m.replace(/[.,;:!?]+$/, '')));
+  s = s.replace(LINK_RE, ' ');
+  let m;
+  while ((m = AT_RE.exec(s))) {
+    const h = m[2].replace(/\.+$/, '');
+    if (/^\d{8,}$/.test(h)) continue; // menção de número no WhatsApp (@5511999999999)
+    add(U.parseInstagram('@' + h));
+  }
+  return out;
+}
+
+// ---------------- Ler a mensagem da Z-API ou da Evolution API ----------------
+const pick = (...v) => v.find((x) => typeof x === 'string' && x.trim()) || '';
+
+function normalize(body) {
+  if (!body || typeof body !== 'object') return null;
+  // Evolution API
+  if (body.event && body.data) {
+    const ev = String(body.event).toLowerCase().replace(/_/g, '.');
+    if (ev !== 'messages.upsert') return { skip: 'evento ignorado' };
+    const d = Array.isArray(body.data) ? body.data[0] : (Array.isArray(body.data.messages) ? body.data.messages[0] : body.data);
+    if (!d || !d.key) return { skip: 'sem mensagem' };
+    const msg = d.message || {};
+    const ts = Number(d.messageTimestamp);
+    return {
+      isGroup: /@g\.us$/.test(d.key.remoteJid || ''),
+      fromMe: !!d.key.fromMe,
+      chatId: d.key.remoteJid,
+      chatName: '',
+      senderName: pick(d.pushName),
+      senderPhone: String(d.key.participant || d.participant || '').split('@')[0],
+      messageId: pick(d.key.id),
+      at: ts ? (ts < 1e12 ? ts * 1000 : ts) : Date.now(),
+      text: [msg.conversation, msg.extendedTextMessage && msg.extendedTextMessage.text,
+        msg.imageMessage && msg.imageMessage.caption, msg.videoMessage && msg.videoMessage.caption,
+        msg.documentMessage && msg.documentMessage.caption].filter(Boolean).join('\n'),
+    };
+  }
+  // Z-API ("Ao receber")
+  if (body.type && body.type !== 'ReceivedCallback') return { skip: 'evento ignorado' };
+  const phone = String(body.phone || '');
+  const ts = Number(body.momment || body.moment);
+  const g = (o, k) => (o && typeof o === 'object' ? o[k] : '');
+  return {
+    isGroup: body.isGroup === true || /-group$|@g\.us$/.test(phone),
+    fromMe: !!body.fromMe,
+    newsletter: !!body.isNewsletter || !!body.broadcast || /broadcast|newsletter/.test(phone),
+    chatId: phone,
+    chatName: pick(body.chatName),
+    senderName: pick(body.senderName),
+    senderPhone: String(body.participantPhone || body.participantLid || '').split('@')[0],
+    messageId: pick(body.messageId, body.id),
+    at: ts ? (ts < 1e12 ? ts * 1000 : ts) : Date.now(),
+    text: [g(body.text, 'message'), g(body.image, 'caption'), g(body.video, 'caption'), g(body.document, 'caption'),
+      g(body.extendedTextMessage, 'text'), g(body.hydratedTemplate, 'message')].filter((x) => typeof x === 'string' && x).join('\n'),
+  };
+}
+
+let lastHitSaved = 0;
+async function markHit() {
+  const now = Date.now();
+  if (now - lastHitSaved < 60000) return;
+  lastHitSaved = now;
+  await D.run("INSERT INTO settings (key, value) VALUES ('wa_last_hit', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", String(now));
+}
+
+/** Processa uma mensagem. Retorna { saved, ignored } para o log/testes. */
+async function handleMessage(body) {
+  await ensureSchema();
+  await markHit();
+  const m = normalize(body);
+  if (!m) return { ignored: 'mensagem vazia' };
+  if (m.skip) return { ignored: m.skip };
+  if (!m.isGroup || m.newsletter) return { ignored: 'conversa privada' };
+  if (m.fromMe) return { ignored: 'mensagem do próprio número' };
+  if (!m.chatId) return { ignored: 'sem grupo' };
+  const found = extractHandles(m.text);
+  if (!found.length) return { ignored: 'sem perfil do Instagram' };
+
+  const now = Date.now();
+  // só aceita horário razoável (evita datas estranhas); senão usa a hora de agora
+  const at = Math.abs(m.at - now) < 3 * 86400000 ? m.at : now;
+  let group = await D.get('SELECT * FROM wa_groups WHERE chat_id = ?', m.chatId);
+  if (!group) {
+    await D.run('INSERT OR IGNORE INTO wa_groups (chat_id, name, created_at, last_seen_at) VALUES (?, ?, ?, ?)',
+      m.chatId, (m.chatName || 'Grupo ' + m.chatId.replace(/[-@].*$/, '').slice(-6)).slice(0, 80), now, now);
+    group = await D.get('SELECT * FROM wa_groups WHERE chat_id = ?', m.chatId);
+  } else {
+    if (m.chatName && !group.custom_name && m.chatName !== group.name) await D.run('UPDATE wa_groups SET name = ?, last_seen_at = ? WHERE id = ?', m.chatName.slice(0, 80), now, group.id);
+    else await D.run('UPDATE wa_groups SET last_seen_at = ? WHERE id = ?', now, group.id);
+  }
+  if (!group.active) return { ignored: 'grupo desligado', group: group.name };
+
+  const msgId = m.messageId || 'h' + crypto.createHash('sha1').update(`${m.chatId}|${m.senderPhone}|${m.at}|${m.text}`).digest('hex');
+  const senderName = (m.senderName || m.senderPhone || 'Sem nome').slice(0, 80);
+  let saved = 0, repeated = 0;
+  await D.tx(async (t) => {
+    for (const p of found) {
+      const dupe = await t.get('SELECT 1 FROM wa_profiles WHERE message_id = ? AND handle = ?', msgId, p.handle);
+      if (dupe) continue; // a mesma mensagem chegou duas vezes
+      let note = null;
+      const prev = await t.get(`SELECT w.sender_name, w.created_at, g.name AS group_name FROM wa_profiles w JOIN wa_groups g ON g.id = w.group_id
+        WHERE w.handle = ? AND w.repeated = 0 ORDER BY w.created_at ASC LIMIT 1`, p.handle);
+      if (prev) note = `Já mandado por ${prev.sender_name || 'alguém'} em ${prev.group_name}`;
+      else {
+        const site = await t.get('SELECT u.name FROM submissions s JOIN users u ON u.id = s.user_id WHERE s.handle = ?', p.handle);
+        if (site) note = `Já está no site (enviado por ${site.name})`;
+      }
+      await t.run(`INSERT INTO wa_profiles (group_id, handle, url, sender_name, sender_phone, message_id, created_at, repeated, repeat_note)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, group.id, p.handle, p.url, senderName, m.senderPhone || null, msgId, at, note ? 1 : 0, note);
+      saved++; if (note) repeated++;
+    }
+  });
+  return { saved, repeated, group: group.name };
+}
+
+// ---------------- Dados do painel ----------------
+function dayRange(dayStr) {
+  const mt = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dayStr || ''));
+  let start;
+  if (mt) start = U.localMidnightToUtc(+mt[1], +mt[2], +mt[3]);
+  else start = U.dayStart(Date.now());
+  const p = U.localParts(start + 12 * 3600000);
+  const next = new Date(Date.UTC(p.y, p.m - 1, p.d + 1));
+  const end = U.localMidnightToUtc(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate());
+  const label = `${String(p.y)}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`;
+  return { start, end, day: label };
+}
+
+const senderKey = 'COALESCE(NULLIF(w.sender_phone, \'\'), w.sender_name)';
+
+async function overview(dayStr, origin) {
+  await ensureSchema();
+  const r = dayRange(dayStr);
+  const groups = await D.all('SELECT id, chat_id, name, daily_goal, active, created_at, last_seen_at FROM wa_groups ORDER BY active DESC, name COLLATE NOCASE');
+  // quem mandou no dia (e quem mandou nos últimos 14 dias nos grupos ligados aparece com 0)
+  const rows = await D.all(`SELECT w.group_id, ${senderKey} AS sk, MAX(w.sender_name) AS sender_name, MAX(w.sender_phone) AS sender_phone,
+      SUM(CASE WHEN w.repeated = 0 THEN 1 ELSE 0 END) AS valid, SUM(w.repeated) AS repeated
+    FROM wa_profiles w WHERE w.created_at >= ? AND w.created_at < ? GROUP BY w.group_id, sk`, r.start, r.end);
+  const recent = await D.all(`SELECT w.group_id, ${senderKey} AS sk, MAX(w.sender_name) AS sender_name, MAX(w.sender_phone) AS sender_phone
+    FROM wa_profiles w JOIN wa_groups g ON g.id = w.group_id
+    WHERE g.active = 1 AND w.created_at >= ? AND w.created_at < ? GROUP BY w.group_id, sk`, r.start - 14 * 86400000, r.end);
+  const byGroup = new Map(groups.map((g) => [g.id, g]));
+  const board = new Map();
+  for (const x of recent) board.set(`${x.group_id}|${x.sk}`, { ...x, valid: 0, repeated: 0 });
+  for (const x of rows) board.set(`${x.group_id}|${x.sk}`, { ...x });
+  const list = [...board.values()].filter((b) => byGroup.has(b.group_id)).map((b) => {
+    const g = byGroup.get(b.group_id);
+    return { group_id: g.id, group_name: g.name, group_active: !!g.active, sender_name: b.sender_name, sender_phone: b.sender_phone,
+      valid: b.valid || 0, repeated: b.repeated || 0, goal: g.daily_goal, hit: (b.valid || 0) >= g.daily_goal };
+  }).sort((a, b) => (b.group_active - a.group_active) || (b.valid - a.valid) || String(a.sender_name).localeCompare(String(b.sender_name), 'pt-BR'));
+
+  const outGroups = groups.map((g) => {
+    const people = list.filter((b) => b.group_id === g.id);
+    const valid = people.reduce((a, b) => a + b.valid, 0);
+    const target = g.daily_goal * Math.max(1, people.length);
+    return { id: g.id, name: g.name, daily_goal: g.daily_goal, active: !!g.active, last_seen_at: g.last_seen_at,
+      valid, repeated: people.reduce((a, b) => a + b.repeated, 0), people: people.length, peopleHit: people.filter((b) => b.hit).length,
+      target, hit: people.length > 0 && people.every((b) => b.hit) };
+  });
+  const active = outGroups.filter((g) => g.active);
+  const activeBoard = list.filter((b) => b.group_active);
+  const lastHit = await D.get("SELECT value FROM settings WHERE key = 'wa_last_hit'");
+  const token = await webhookToken();
+  return {
+    day: r.day,
+    today: dayRange().day,
+    webhook: { url: `${origin}/webhook/whatsapp?token=${token}`, fromEnv: !!process.env.WHATSAPP_WEBHOOK_TOKEN, lastHit: lastHit ? Number(lastHit.value) : null },
+    stats: {
+      valid: activeBoard.reduce((a, b) => a + b.valid, 0),
+      repeated: activeBoard.reduce((a, b) => a + b.repeated, 0),
+      girls: activeBoard.length, girlsHit: activeBoard.filter((b) => b.hit).length,
+      groups: active.length, groupsHit: active.filter((g) => g.hit).length,
+    },
+    groups: outGroups,
+    board: list,
+  };
+}
+
+const STATUSES = ['novo', 'aprovado', 'reprovado', 'abordado'];
+
+async function profiles({ day, group, status, repeated }) {
+  await ensureSchema();
+  const r = dayRange(day);
+  const cond = ['w.created_at >= ?', 'w.created_at < ?'], args = [r.start, r.end];
+  const gid = parseInt(group, 10);
+  if (gid) { cond.push('w.group_id = ?'); args.push(gid); }
+  if (STATUSES.includes(status)) { cond.push('w.status = ?'); args.push(status); }
+  if (repeated === '0' || repeated === '1') { cond.push('w.repeated = ?'); args.push(Number(repeated)); }
+  const items = await D.all(`SELECT w.id, w.handle, w.url, w.sender_name, w.sender_phone, w.created_at, w.status, w.repeated, w.repeat_note,
+      w.reviewed_at, g.name AS group_name, g.id AS group_id, u.name AS reviewer
+    FROM wa_profiles w JOIN wa_groups g ON g.id = w.group_id LEFT JOIN users u ON u.id = w.reviewed_by
+    WHERE ${cond.join(' AND ')} ORDER BY w.created_at DESC LIMIT 500`, ...args);
+  return { day: r.day, items };
+}
+
+async function updateGroup(id, body) {
+  await ensureSchema();
+  const g = await D.get('SELECT * FROM wa_groups WHERE id = ?', id);
+  if (!g) return { error: 'Grupo não encontrado.', code: 404 };
+  const b = body || {};
+  if (b.name !== undefined) {
+    const name = String(b.name).trim().slice(0, 80);
+    if (!name) return { error: 'Informe o nome do grupo.' };
+    await D.run('UPDATE wa_groups SET name = ?, custom_name = 1 WHERE id = ?', name, id);
+  }
+  if (b.daily_goal !== undefined) {
+    const goal = parseInt(b.daily_goal, 10);
+    if (!(goal >= 1 && goal <= 500)) return { error: 'Meta diária: entre 1 e 500.' };
+    await D.run('UPDATE wa_groups SET daily_goal = ? WHERE id = ?', goal, id);
+  }
+  if (b.active !== undefined) await D.run('UPDATE wa_groups SET active = ? WHERE id = ?', b.active ? 1 : 0, id);
+  return { ok: true };
+}
+
+async function deleteGroup(id) {
+  await ensureSchema();
+  await D.run('DELETE FROM wa_profiles WHERE group_id = ?', id);
+  const r = await D.run('DELETE FROM wa_groups WHERE id = ?', id);
+  return r.changes ? { ok: true } : { error: 'Grupo não encontrado.', code: 404 };
+}
+
+async function setStatus(id, status, adminId) {
+  await ensureSchema();
+  if (!STATUSES.includes(status)) return { error: 'Status inválido.' };
+  const r = await D.run('UPDATE wa_profiles SET status = ?, reviewed_at = ?, reviewed_by = ? WHERE id = ?',
+    status, status === 'novo' ? null : Date.now(), status === 'novo' ? null : adminId, id);
+  return r.changes ? { ok: true } : { error: 'Perfil não encontrado.', code: 404 };
+}
+
+async function deleteProfile(id) {
+  await ensureSchema();
+  const r = await D.run('DELETE FROM wa_profiles WHERE id = ?', id);
+  return r.changes ? { ok: true } : { error: 'Perfil não encontrado.', code: 404 };
+}
+
+module.exports = {
+  ensureSchema, webhookToken, rotateToken, sameSecret, extractHandles, normalize, handleMessage,
+  overview, profiles, updateGroup, deleteGroup, setStatus, deleteProfile, STATUSES,
+};

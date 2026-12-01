@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/css/style.css?v=20">
+<link rel="stylesheet" href="/css/style.css?v=21">
 </head>
 <body data-app-bar data-push>
 <div class="app">
@@ -34,6 +34,7 @@
   <button class="tab" data-view="participantes">Participantes</button>
   <button class="tab" data-view="ranking">Ranking</button>
   <button class="tab" data-view="historico">Histórico</button>
+  <button class="tab" data-view="whatsapp">Grupos WhatsApp</button>
   <button class="tab" data-view="config">Metas e ajustes</button>
 </nav>
 <main>
@@ -96,6 +97,29 @@
       <tbody id="h-list"></tbody></table></div><div class="pager" id="h-pager"></div></div>
   </section>
 
+  <!-- GRUPOS WHATSAPP (só ADM) -->
+  <section class="view" id="view-whatsapp">
+    <div class="page-head"><div><h1 class="gold-text">Grupos WhatsApp</h1><p>Perfis que as meninas mandam nos grupos, lançados sozinhos pelo bot. Só você vê esta aba.</p></div>
+      <div class="row wa-day"><button class="btn btn-ghost btn-sm" id="wa-prev" title="Dia anterior">‹</button><input class="input" type="date" id="wa-day"><button class="btn btn-ghost btn-sm" id="wa-next" title="Próximo dia">›</button><button class="btn btn-ghost btn-sm" id="wa-today">Hoje</button></div></div>
+    <div class="card wa-conn" id="wa-conn"></div>
+    <div class="grid g-4 mt stats-grid" id="wa-stats"></div>
+    <div class="grid g-2 mt">
+      <div class="card"><h3 class="wrap-h">Grupos <span class="h-note">ligados primeiro</span></h3><div id="wa-groups"></div></div>
+      <div class="card"><h3 class="wrap-h">Placar por menina <span class="h-note" id="wa-board-note"></span></h3><div id="wa-board"></div></div>
+    </div>
+    <div class="card mt">
+      <h3 class="wrap-h">Perfis adicionados <span class="h-note" id="wa-p-count"></span></h3>
+      <div class="toolbar">
+        <select class="input" id="wa-f-group" style="flex:0 1 240px"><option value="">Todos os grupos</option></select>
+        <select class="input" id="wa-f-status" style="flex:0 1 180px"><option value="">Todos os status</option><option value="novo">Novo</option><option value="aprovado">Aprovado</option><option value="reprovado">Reprovado</option><option value="abordado">Abordado</option></select>
+        <select class="input" id="wa-f-rep" style="flex:0 1 180px"><option value="">Válidos e repetidos</option><option value="0">Só válidos</option><option value="1">Só repetidos</option></select>
+      </div>
+      <div class="table-wrap"><table class="wa-table">
+        <thead><tr><th>Perfil</th><th>Grupo</th><th>Quem mandou</th><th>Hora</th><th>Status</th></tr></thead>
+        <tbody id="wa-list"></tbody></table></div>
+    </div>
+  </section>
+
   <!-- CONFIG -->
   <section class="view" id="view-config">
     <div class="page-head"><div><h1 class="gold-text">Metas e ajustes</h1><p>Defina a meta semanal, as metas extras e o recado para a equipe.</p></div></div>
@@ -136,8 +160,8 @@
   <div class="footer">SISTEMA DE METAS</div>
 </main>
 </div>
-<script src="/js/common.js?v=20"></script>
-<script src="/js/pwa.js?v=20"></script>
-<script src="/js/admin.js?v=20"></script>
+<script src="/js/common.js?v=21"></script>
+<script src="/js/pwa.js?v=21"></script>
+<script src="/js/admin.js?v=21"></script>
 </body>
 </html>

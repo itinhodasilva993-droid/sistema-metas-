@@ -17,6 +17,7 @@
     ranking: loadRanking,
     historico: loadHistory,
     config: loadConfig,
+    whatsapp: loadWhatsApp,
   };
 
   document.addEventListener('DOMContentLoaded', async () => {
@@ -27,7 +28,7 @@
     await loadUsersQuiet();
     refreshBadge();
     setInterval(refreshBadge, 30000);
-    wireQueue(); wireHistory(); wireRanking(); wireConfig();
+    wireQueue(); wireHistory(); wireRanking(); wireConfig(); wireWhatsApp();
     $('#btn-new-user').addEventListener('click', newUserModal);
   });
 
@@ -352,6 +353,154 @@
       catch (e) { toast(e.message, 'err'); }
     }));
     A.pager($('#h-pager'), d.page, d.pages, (p) => { hState.page = p; loadHistory(); });
+  }
+
+  // ---------------- GRUPOS WHATSAPP ----------------
+  const waState = { day: '', data: null };
+  const WA_ST = { novo: 'Novo', aprovado: 'Aprovado', reprovado: 'Reprovado', abordado: 'Abordado' };
+  const fmtTime = (ms) => new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' }).format(ms);
+  const ago = (ms) => {
+    if (!ms) return 'nunca';
+    const m = Math.round((Date.now() - ms) / 60000);
+    if (m < 1) return 'agora há pouco';
+    if (m < 60) return `há ${m} min`;
+    if (m < 1440) return `há ${Math.round(m / 60)} h`;
+    return fmtDate(ms);
+  };
+  function shiftDay(day, n) {
+    const [y, m, d] = day.split('-').map(Number);
+    const t = new Date(Date.UTC(y, m - 1, d + n));
+    return t.toISOString().slice(0, 10);
+  }
+  function wireWhatsApp() {
+    $('#wa-day').addEventListener('change', () => { waState.day = $('#wa-day').value; loadWhatsApp(); });
+    $('#wa-prev').addEventListener('click', () => { waState.day = shiftDay($('#wa-day').value, -1); loadWhatsApp(); });
+    $('#wa-next').addEventListener('click', () => { waState.day = shiftDay($('#wa-day').value, 1); loadWhatsApp(); });
+    $('#wa-today').addEventListener('click', () => { waState.day = ''; loadWhatsApp(); });
+    ['#wa-f-group', '#wa-f-status', '#wa-f-rep'].forEach((s) => $(s).addEventListener('change', loadWaProfiles));
+  }
+  async function loadWhatsApp() {
+    let d;
+    try { d = await api('/api/admin/whatsapp?day=' + encodeURIComponent(waState.day)); } catch (e) { toast(e.message, 'err'); return; }
+    waState.data = d; waState.day = d.day;
+    $('#wa-day').value = d.day; $('#wa-day').max = d.today;
+    $('#wa-next').disabled = d.day >= d.today;
+    renderWaConn(d);
+    const st = d.stats;
+    const isToday = d.day === d.today;
+    $('#wa-stats').innerHTML = [
+      ['Perfis novos', st.valid, isToday ? 'hoje, nos grupos ligados' : 'neste dia', '📲'],
+      ['Repetidos', st.repeated, 'não contam na meta', '♻'],
+      ['Meninas na meta', `${st.girlsHit}/${st.girls}`, 'bateram a meta do dia', '🏆'],
+      ['Grupos na meta', `${st.groupsHit}/${st.groups}`, 'todas do grupo bateram', '👥'],
+    ].map(([k, v, s, i]) => `<div class="card stat"><div class="ico">${i}</div><div class="k">${k}</div><div class="v gold-text">${v}</div><div class="s">${s}</div></div>`).join('');
+    renderWaGroups(d);
+    renderWaBoard(d);
+    const sel = $('#wa-f-group'); const cur = sel.value;
+    sel.innerHTML = '<option value="">Todos os grupos</option>' + d.groups.map((g) => `<option value="${g.id}">${esc(g.name)}${g.active ? '' : ' (desligado)'}</option>`).join('');
+    sel.value = d.groups.some((g) => String(g.id) === cur) ? cur : '';
+    loadWaProfiles();
+  }
+  function renderWaConn(d) {
+    const w = d.webhook;
+    const recent = w.lastHit && Date.now() - w.lastHit < 6 * 3600000;
+    const state = !w.lastHit ? '<span class="dot wait"></span>Ainda não chegou nenhuma mensagem da Z-API'
+      : `<span class="dot ${recent ? 'on' : 'wait'}"></span>Última mensagem recebida ${ago(w.lastHit)}`;
+    $('#wa-conn').innerHTML = `<div class="wa-conn-top"><div><div class="tg-k">Conexão com o WhatsApp</div><div style="margin-top:6px">${state}</div></div></div>
+      <details ${w.lastHit ? '' : 'open'}><summary>Como conectar (endereço do webhook)</summary>
+        <ol>
+          <li>Na Z-API, crie uma instância e leia o QR code com o seu WhatsApp (Aparelhos conectados → Conectar aparelho).</li>
+          <li>Em <b>Webhooks</b>, cole o endereço abaixo no campo <b>"Ao receber"</b> e salve.</li>
+          <li>Quando alguém mandar um @ num grupo, o grupo aparece aqui <b>desligado</b>. Aperte <b>Ligar</b> só nos grupos das meninas.</li>
+        </ol>
+        <p class="muted" style="margin:12px 0 6px">Endereço do webhook (funciona como senha, não mande pra ninguém):</p>
+        <div class="row"><div class="cred grow" id="wa-url">${esc(w.url)}</div>
+          <button class="btn btn-gold btn-sm" id="wa-copy">Copiar</button>
+          ${w.fromEnv ? '' : '<button class="btn btn-ghost btn-sm" id="wa-rotate" title="Gera um endereço novo; o antigo para de funcionar">Trocar senha</button>'}</div>
+      </details>`;
+    $('#wa-copy').addEventListener('click', () => A.copy(w.url));
+    const rot = $('#wa-rotate');
+    if (rot) rot.addEventListener('click', async () => {
+      if (!(await confirmBox('Gerar um endereço novo? O antigo para de funcionar e você vai precisar colar o novo na Z-API.', 'Gerar novo', true))) return;
+      try { await api('/api/admin/whatsapp/token', { method: 'POST' }); toast('Endereço novo gerado. Cole na Z-API.', 'ok'); loadWhatsApp(); } catch (e) { toast(e.message, 'err'); }
+    });
+  }
+  function renderWaGroups(d) {
+    const box = $('#wa-groups');
+    if (!d.groups.length) { box.innerHTML = '<div class="empty"><div class="e">💬</div>Nenhum grupo ainda. Assim que alguém mandar um @ num grupo, ele aparece aqui.</div>'; return; }
+    box.innerHTML = d.groups.map((g) => {
+      const pct = g.target ? Math.min(100, Math.round((g.valid / g.target) * 100)) : 0;
+      return `<div class="wa-group ${g.active ? '' : 'off'}" data-id="${g.id}">
+        <div class="wa-g-top"><div style="min-width:0"><div class="wa-g-name">${esc(g.name)}</div>
+          <div class="wa-g-sub">${g.active ? `${g.valid}/${g.target} hoje · meta ${g.daily_goal} por menina · ${g.peopleHit}/${g.people} bateram` : 'Desligado: não conta nada'}</div></div>
+          <div class="wa-g-btns">${g.active ? '' : '<button class="btn btn-gold btn-sm" data-on>Ligar</button>'}<button class="btn btn-ghost btn-sm" data-edit>Editar</button></div></div>
+        ${g.active ? `<div class="pbar ${g.hit ? 'green' : ''}"><i style="width:${pct}%"></i></div>` : ''}</div>`;
+    }).join('');
+    box.querySelectorAll('.wa-group').forEach((el) => {
+      const g = d.groups.find((x) => x.id === Number(el.dataset.id));
+      const on = el.querySelector('[data-on]');
+      if (on) on.addEventListener('click', async () => {
+        try { await api('/api/admin/whatsapp/groups/' + g.id, { method: 'PATCH', body: { active: true } }); toast('Grupo ligado ✔ A partir de agora os perfis contam.', 'ok'); loadWhatsApp(); } catch (e) { toast(e.message, 'err'); }
+      });
+      el.querySelector('[data-edit]').addEventListener('click', () => editWaGroup(g));
+    });
+  }
+  function editWaGroup(g) {
+    modal(`<h2>Editar grupo</h2><div class="alert err" data-err></div>
+      <form data-f>
+        <div class="field"><label>Nome do grupo</label><input class="input" name="name" value="${esc(g.name)}" required maxlength="80"></div>
+        <div class="field"><label>Meta por dia (perfis por menina)</label><input class="input" name="daily_goal" type="number" min="1" max="500" value="${g.daily_goal}" required></div>
+        <div class="field"><label>Bot neste grupo</label><select class="input" name="active"><option value="1" ${g.active ? 'selected' : ''}>Ligado (conta os perfis)</option><option value="0" ${g.active ? '' : 'selected'}>Desligado (ignora o grupo)</option></select></div>
+        <div class="foot" style="justify-content:space-between"><button type="button" class="btn btn-bad btn-sm" data-del>Apagar grupo</button>
+          <div class="row"><button type="button" class="btn btn-ghost" data-close>Cancelar</button><button class="btn btn-gold">Salvar</button></div></div>
+      </form>`, {
+      onOpen: (m, close) => {
+        const f = m.querySelector('[data-f]');
+        f.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          try {
+            await api('/api/admin/whatsapp/groups/' + g.id, { method: 'PATCH', body: { name: f.elements.name.value, daily_goal: f.elements.daily_goal.value, active: f.elements.active.value === '1' } });
+            close(); toast('Grupo salvo!', 'ok'); loadWhatsApp();
+          } catch (ex) { const er = m.querySelector('[data-err]'); er.textContent = ex.message; er.classList.add('show'); }
+        });
+        m.querySelector('[data-del]').addEventListener('click', async () => {
+          close();
+          if (!(await confirmBox(`Apagar o grupo "${g.name}" e todos os perfis dele? Se chegar mensagem nova, ele volta desligado.`, 'Apagar', true))) return;
+          try { await api('/api/admin/whatsapp/groups/' + g.id, { method: 'DELETE' }); toast('Grupo apagado', 'ok'); loadWhatsApp(); } catch (ex) { toast(ex.message, 'err'); }
+        });
+      },
+    });
+  }
+  function renderWaBoard(d) {
+    const box = $('#wa-board');
+    const list = d.board.filter((b) => b.group_active);
+    $('#wa-board-note').textContent = list.length ? `${list.filter((b) => b.hit).length} de ${list.length} bateram` : '';
+    if (!list.length) { box.innerHTML = '<div class="empty"><div class="e">🏁</div>Ninguém mandou perfil nos grupos ligados neste dia.</div>'; return; }
+    box.innerHTML = list.map((b) => `<div class="wa-person"><div style="min-width:0"><div class="nm">${esc(b.sender_name || b.sender_phone || 'Sem nome')}</div>
+      <div class="gp">${esc(b.group_name)}${b.sender_phone ? ' · ' + esc(b.sender_phone) : ''}</div></div>
+      <div class="rt"><span class="num gold-text">${b.valid}</span><span class="dim">/${b.goal}</span><br>
+        ${b.hit ? '<span class="status bateu">Bateu</span>' : `<span class="status faltam">Faltam ${b.goal - b.valid}</span>`}
+        ${b.repeated ? `<span class="rp">${b.repeated} repetido${b.repeated > 1 ? 's' : ''}</span>` : ''}</div></div>`).join('');
+  }
+  async function loadWaProfiles() {
+    const params = new URLSearchParams({ day: waState.day, group: $('#wa-f-group').value, status: $('#wa-f-status').value, repeated: $('#wa-f-rep').value });
+    let d;
+    try { d = await api('/api/admin/whatsapp/profiles?' + params); } catch (e) { toast(e.message, 'err'); return; }
+    $('#wa-p-count').textContent = d.items.length ? `${d.items.length} neste dia` : '';
+    const tb = $('#wa-list');
+    tb.innerHTML = d.items.length ? d.items.map((p) => `<tr data-id="${p.id}" class="${p.repeated ? 'rep' : ''}">
+      <td>${igLink(p.url, p.handle)}${p.repeated ? `<span class="rep-note"><span class="status repetido">Repetido</span> ${esc(p.repeat_note || '')}</span>` : ''}</td>
+      <td class="dim">${esc(p.group_name)}</td>
+      <td>${esc(p.sender_name || '')}${p.sender_phone ? `<span class="rep-note">${esc(p.sender_phone)}</span>` : ''}</td>
+      <td class="dim c-time">${fmtTime(p.created_at)}</td>
+      <td class="c-st"><select class="input" data-st>${Object.entries(WA_ST).map(([k, v]) => `<option value="${k}" ${p.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
+        ${p.reviewer ? `<span class="rep-note">por ${esc(p.reviewer)}</span>` : ''}</td></tr>`).join('')
+      : '<tr><td colspan="5"><div class="empty">Nenhum perfil neste dia.</div></td></tr>';
+    tb.querySelectorAll('[data-st]').forEach((s) => s.addEventListener('change', async () => {
+      const id = Number(s.closest('tr').dataset.id);
+      try { await api(`/api/admin/whatsapp/profiles/${id}/status`, { method: 'POST', body: { status: s.value } }); toast('Status salvo ✔', 'ok'); }
+      catch (e) { toast(e.message, 'err'); loadWaProfiles(); }
+    }));
   }
 
   // ---------------- CONFIG ----------------

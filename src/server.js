@@ -6,6 +6,7 @@ const { D, ready, getSettings, setSetting } = require('./db');
 const U = require('./util');
 const Push = require('./push');
 const Jobs = require('./jobs');
+const WA = require('./whatsapp');
 
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -656,6 +657,43 @@ app.get('/api/admin/planilha', requireAdmin, async (req, res) => {
   res.send(csv);
 });
 
+// ---------------- Bot dos grupos de WhatsApp (Z-API / Evolution API) ----------------
+// Fica fora de /api porque quem chama é a Z-API (sem login e sem o cabeçalho do nosso JS).
+// Protegido pela senha que vai no endereço (?token=...).
+const waFails = new Map();
+app.post('/webhook/whatsapp', async (req, res) => {
+  const ip = req.ip || '';
+  const f = waFails.get(ip);
+  if (f && f.count >= 20 && Date.now() - f.first < 15 * 60000) return res.status(429).json({ error: 'Muitas tentativas.' });
+  const token = req.query.token || req.get('x-webhook-token') || '';
+  if (!WA.sameSecret(token, await WA.webhookToken())) {
+    if (!f || Date.now() - f.first > 15 * 60000) waFails.set(ip, { count: 1, first: Date.now() }); else f.count++;
+    return res.status(401).json({ error: 'Senha do webhook incorreta.' });
+  }
+  try {
+    const r = await WA.handleMessage(req.body);
+    res.json({ ok: true, ...r });
+  } catch (e) {
+    console.error('Webhook WhatsApp:', e && e.message ? e.message : e);
+    res.status(500).json({ error: 'Erro ao salvar.' });
+  }
+});
+app.get('/webhook/whatsapp', (req, res) => res.json({ ok: true, info: 'Endereço do bot de WhatsApp. A Z-API envia as mensagens aqui (POST).' }));
+
+const siteOrigin = (req) => (process.env.RENDER_EXTERNAL_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+const waSend = (res, r) => (r && r.error ? bad(res, r.error, r.code || 400) : res.json(r));
+app.get('/api/admin/whatsapp', requireAdmin, async (req, res) => res.json(await WA.overview(req.query.day, siteOrigin(req))));
+app.get('/api/admin/whatsapp/profiles', requireAdmin, async (req, res) => res.json(await WA.profiles(req.query)));
+app.patch('/api/admin/whatsapp/groups/:id', requireAdmin, async (req, res) => waSend(res, await WA.updateGroup(parseInt(req.params.id, 10), req.body)));
+app.delete('/api/admin/whatsapp/groups/:id', requireAdmin, async (req, res) => waSend(res, await WA.deleteGroup(parseInt(req.params.id, 10))));
+app.post('/api/admin/whatsapp/profiles/:id/status', requireAdmin, async (req, res) => waSend(res, await WA.setStatus(parseInt(req.params.id, 10), (req.body || {}).status, req.user.id)));
+app.delete('/api/admin/whatsapp/profiles/:id', requireAdmin, async (req, res) => waSend(res, await WA.deleteProfile(parseInt(req.params.id, 10))));
+app.post('/api/admin/whatsapp/token', requireAdmin, async (req, res) => {
+  if (process.env.WHATSAPP_WEBHOOK_TOKEN) return bad(res, 'A senha está fixa no Render (WHATSAPP_WEBHOOK_TOKEN). Troque por lá.');
+  await WA.rotateToken();
+  res.json(await WA.overview(req.query.day, siteOrigin(req)));
+});
+
 app.use('/api', (req, res) => bad(res, 'Rota não encontrada.', 404));
 
 // ---------------- Páginas ----------------
@@ -700,6 +738,7 @@ if (require.main === module) {
   console.log('  Conectando ao banco de dados...');
   ready().then(async () => {
     console.log('  ✔ Banco de dados conectado.');
+    WA.ensureSchema().catch((e) => console.error('  ✖ Tabelas do WhatsApp:', e.message));
     if (await needsSetup()) console.log(`  Primeiro acesso: abra /setup para criar a conta ADM.\n`);
     Jobs.start(weeklyRanking, weekLabel);
   }).catch((e) => { console.error('  ✖ Falha ao conectar no banco de dados:', e && e.message ? e.message : e); });

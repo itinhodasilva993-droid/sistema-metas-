@@ -121,5 +121,5 @@ function parseInstagram(input) {
 
 module.exports = {
   hashPassword, verifyPassword, validatePassword, randomPassword,
-  weekRange, dayStart, localParts, parseInstagram, TZ,
+  weekRange, dayStart, localParts, localMidnightToUtc, parseInstagram, TZ,
 };

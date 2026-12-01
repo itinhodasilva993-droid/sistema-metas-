@@ -696,3 +696,48 @@ img, svg, video, canvas { max-width: 100%; }
   .tabs .tab.active { border-color: var(--line-strong); background: rgba(212,175,55,.1); }
   .tabs .tab.active::after { display: none; }
 }
+
+/* v21: Grupos WhatsApp (só ADM) */
+.wa-day { gap: 6px; flex-wrap: nowrap; }
+.wa-day .input { width: auto; padding: 8px 10px; color-scheme: dark; }
+.wa-conn .wa-conn-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.wa-conn .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 8px; background: var(--dim); vertical-align: middle; }
+.wa-conn .dot.on { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+.wa-conn .dot.wait { background: var(--wait); }
+.wa-conn details { margin-top: 12px; }
+.wa-conn summary { cursor: pointer; color: var(--gold-2); font-weight: 600; }
+.wa-conn ol { margin: 10px 0 0; padding-left: 20px; color: var(--muted); line-height: 1.7; }
+.wa-conn .cred { word-break: break-all; font-size: 13px; }
+.wa-group { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.wa-group:last-child { border-bottom: 0; }
+.wa-group.off { opacity: .6; }
+.wa-g-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.wa-g-name { font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wa-g-sub { font-size: 12px; color: var(--dim); margin-top: 2px; }
+.wa-g-btns { display: flex; gap: 6px; flex-shrink: 0; }
+.wa-group .pbar { height: 8px; margin-top: 8px; }
+.pbar.green > i { background: linear-gradient(90deg, #2fae6b, #4fd18b); box-shadow: 0 0 12px rgba(79,209,139,.5); animation: none; }
+.wa-person { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.wa-person:last-child { border-bottom: 0; }
+.wa-person .nm { font-weight: 700; }
+.wa-person .gp { font-size: 12px; color: var(--dim); }
+.wa-person .rt { text-align: right; flex-shrink: 0; }
+.wa-person .num { font-family: var(--font-title); font-size: 20px; font-weight: 700; }
+.wa-person .rp { font-size: 11px; color: var(--dim); display: block; }
+.status.novo { background: var(--wait-soft); color: var(--wait); }
+.status.aprovado, .status.bateu { background: var(--ok-soft); color: var(--ok); }
+.status.reprovado, .status.faltam { background: var(--bad-soft); color: var(--bad); }
+.status.abordado { background: rgba(120,160,255,.12); color: #9db8ff; }
+.status.repetido { background: rgba(255,255,255,.06); color: var(--dim); }
+.wa-table select.input { width: auto; min-width: 130px; padding: 6px 28px 6px 10px; font-size: 13px; }
+.wa-table .rep-note { display: block; font-size: 11px; color: var(--dim); margin-top: 2px; }
+.wa-table tr.rep td:first-child .h { text-decoration: line-through; opacity: .7; }
+@media (max-width: 640px) {
+  .wa-day { width: 100%; }
+  .wa-day .input { flex: 1; }
+  .wa-table thead { display: none; }
+  .wa-table tr { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .wa-table td { padding: 0; border: 0; }
+  .wa-table td.c-time { text-align: right; }
+  .wa-table td.c-st { grid-column: 1 / -1; }
+}

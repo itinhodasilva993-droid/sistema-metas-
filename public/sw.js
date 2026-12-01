@@ -1,6 +1,6 @@
 /* Service worker do Metas GR: deixa o site instalável, abre uma tela simples sem internet
    e mostra as notificações de perfis novos para avaliar. */
-const CACHE = 'metas-gr-v22';
+const CACHE = 'metas-gr-v23';
 const SHELL = ['/offline.html', '/css/style.css?v=20', '/img/logo-gr.png', '/img/icon-192.png'];
 
 self.addEventListener('install', (e) => {
