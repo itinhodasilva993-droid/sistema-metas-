@@ -96,14 +96,59 @@ function extractHandles(text) {
 // ---------------- Ler a mensagem da Z-API ou da Evolution API ----------------
 const pick = (...v) => v.find((x) => typeof x === 'string' && x.trim()) || '';
 
+// Formato genérico (Z-API Omni e outros): procura os campos em qualquer nível do JSON
+function walk(o, fn, path = '', depth = 0) {
+  if (!o || typeof o !== 'object' || depth > 8) return;
+  for (const [k, v] of Object.entries(o)) {
+    const p = path ? path + '.' + k : k;
+    fn(k.toLowerCase(), v, p);
+    if (v && typeof v === 'object') walk(v, fn, p, depth + 1);
+  }
+}
+function generic(body) {
+  const r = { texts: [], chatId: '', isGroup: false, fromMe: false, chatName: '', senderName: '', senderPhone: '', messageId: '', at: 0 };
+  walk(body, (k, v, p) => {
+    const lp = p.toLowerCase();
+    if (typeof v === 'string') {
+      if (/@g\.us$|-group$/.test(v) && !r.chatId) { r.chatId = v; r.isGroup = true; }
+      if (['message', 'text', 'body', 'conversation', 'caption', 'content'].includes(k) && v.length < 5000) r.texts.push(v);
+      if (!r.chatName && ['chatname', 'groupname', 'subject'].includes(k)) r.chatName = v;
+      if (!r.chatName && k === 'name' && /(chat|group|conversation)\.name$/.test(lp)) r.chatName = v;
+      if (!r.senderName && ['sendername', 'pushname', 'notifyname', 'authorname', 'contactname'].includes(k)) r.senderName = v;
+      if (!r.senderName && k === 'name' && /(sender|author|contact|from|participant)\.name$/.test(lp)) r.senderName = v;
+      if (!r.senderPhone && ['participantphone', 'participant', 'author'].includes(k)) r.senderPhone = v;
+      if (!r.senderPhone && ['phone', 'id', 'number'].includes(k) && /(sender|author|participant|from)\.(phone|id|number)$/.test(lp)) r.senderPhone = v;
+      if (!r.messageId && ['messageid', 'message_id', 'wamid'].includes(k)) r.messageId = v;
+      if (!r.messageId && k === 'id' && /(^|key\.|message\.)id$/.test(lp)) r.messageId = v;
+      if (k === 'direction' && /out|sent/i.test(v)) r.fromMe = true;
+      if (k === 'type' && /group/i.test(v) && /chat|conversation/.test(lp)) r.isGroup = true;
+    } else if (typeof v === 'boolean') {
+      if (['fromme', 'from_me', 'isfromme'].includes(k) && v) r.fromMe = true;
+      if (['isgroup', 'is_group', 'isgroupmsg'].includes(k) && v) r.isGroup = true;
+    } else if (typeof v === 'number') {
+      if (!r.at && ['momment', 'moment', 'timestamp', 'messagetimestamp', 'time', 'createdat', 'created_at', 'sentat'].includes(k)) r.at = v;
+    }
+    if (!r.at && typeof v === 'string' && ['timestamp', 'createdat', 'created_at', 'sentat', 'date'].includes(k)) {
+      const t = Date.parse(v); if (t) r.at = t;
+    }
+  });
+  if (!r.chatId) {
+    walk(body, (k, v) => { if (!r.chatId && typeof v === 'string' && ['chatid', 'chat_id', 'remotejid', 'phone', 'conversationid', 'groupid', 'group_id'].includes(k)) r.chatId = v; });
+  }
+  const at = r.at ? (r.at < 1e12 ? r.at * 1000 : r.at) : Date.now();
+  return { isGroup: r.isGroup, fromMe: r.fromMe, chatId: r.chatId, chatName: r.chatName, senderName: r.senderName,
+    senderPhone: String(r.senderPhone).split('@')[0], messageId: r.messageId, at, text: [...new Set(r.texts)].join('\n') };
+}
+
 function normalize(body) {
   if (!body || typeof body !== 'object') return null;
+  const ev = String(body.event || '').toLowerCase();
+  // ignora eventos que não são mensagem recebida (status, entrega, leitura, conexão...)
+  if (/status|\back\b|delivery|\bread\b|presence|connect|qrcode|chats?\.(update|set)|contacts|\bcall\b/.test(ev) && !/receiv|upsert|new/.test(ev)) return { skip: 'evento ignorado' };
   // Evolution API
-  if (body.event && body.data) {
-    const ev = String(body.event).toLowerCase().replace(/_/g, '.');
-    if (ev !== 'messages.upsert') return { skip: 'evento ignorado' };
-    const d = Array.isArray(body.data) ? body.data[0] : (Array.isArray(body.data.messages) ? body.data.messages[0] : body.data);
-    if (!d || !d.key) return { skip: 'sem mensagem' };
+  if (body.data && (body.data.key || (Array.isArray(body.data) && body.data[0] && body.data[0].key))) {
+    if (ev && ev.replace(/_/g, '.') !== 'messages.upsert') return { skip: 'evento ignorado' };
+    const d = Array.isArray(body.data) ? body.data[0] : body.data;
     const msg = d.message || {};
     const ts = Number(d.messageTimestamp);
     return {
@@ -120,24 +165,28 @@ function normalize(body) {
         msg.documentMessage && msg.documentMessage.caption].filter(Boolean).join('\n'),
     };
   }
-  // Z-API ("Ao receber")
-  if (body.type && body.type !== 'ReceivedCallback') return { skip: 'evento ignorado' };
-  const phone = String(body.phone || '');
-  const ts = Number(body.momment || body.moment);
-  const g = (o, k) => (o && typeof o === 'object' ? o[k] : '');
-  return {
-    isGroup: body.isGroup === true || /-group$|@g\.us$/.test(phone),
-    fromMe: !!body.fromMe,
-    newsletter: !!body.isNewsletter || !!body.broadcast || /broadcast|newsletter/.test(phone),
-    chatId: phone,
-    chatName: pick(body.chatName),
-    senderName: pick(body.senderName),
-    senderPhone: String(body.participantPhone || body.participantLid || '').split('@')[0],
-    messageId: pick(body.messageId, body.id),
-    at: ts ? (ts < 1e12 ? ts * 1000 : ts) : Date.now(),
-    text: [g(body.text, 'message'), g(body.image, 'caption'), g(body.video, 'caption'), g(body.document, 'caption'),
-      g(body.extendedTextMessage, 'text'), g(body.hydratedTemplate, 'message')].filter((x) => typeof x === 'string' && x).join('\n'),
-  };
+  // Z-API clássica ("Ao receber")
+  if (typeof body.phone === 'string' && (!body.type || body.type === 'ReceivedCallback')) {
+    const phone = body.phone;
+    const ts = Number(body.momment || body.moment);
+    const g = (o, k) => (o && typeof o === 'object' ? o[k] : '');
+    return {
+      isGroup: body.isGroup === true || /-group$|@g\.us$/.test(phone),
+      fromMe: !!body.fromMe,
+      newsletter: !!body.isNewsletter || !!body.broadcast || /broadcast|newsletter/.test(phone),
+      chatId: phone,
+      chatName: pick(body.chatName),
+      senderName: pick(body.senderName),
+      senderPhone: String(body.participantPhone || body.participantLid || '').split('@')[0],
+      messageId: pick(body.messageId, body.id),
+      at: ts ? (ts < 1e12 ? ts * 1000 : ts) : Date.now(),
+      text: [g(body.text, 'message'), g(body.image, 'caption'), g(body.video, 'caption'), g(body.document, 'caption'),
+        g(body.extendedTextMessage, 'text'), g(body.hydratedTemplate, 'message')].filter((x) => typeof x === 'string' && x).join('\n'),
+    };
+  }
+  if (body.type && /callback$/i.test(body.type)) return { skip: 'evento ignorado' };
+  // Z-API Omni / outros formatos
+  return generic(body);
 }
 
 let lastHitSaved = 0;
@@ -152,6 +201,16 @@ async function markHit() {
 async function handleMessage(body) {
   await ensureSchema();
   await markHit();
+  const r = await handleInner(body);
+  // guarda a última mensagem recebida (só o ADM vê) para conferir o formato se algo não funcionar
+  try {
+    const raw = JSON.stringify(body || {}).slice(0, 3000);
+    await D.run("INSERT INTO settings (key, value) VALUES ('wa_last_payload', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      JSON.stringify({ at: Date.now(), result: r, raw }));
+  } catch { /* */ }
+  return r;
+}
+async function handleInner(body) {
   const m = normalize(body);
   if (!m) return { ignored: 'mensagem vazia' };
   if (m.skip) return { ignored: m.skip };
@@ -245,11 +304,13 @@ async function overview(dayStr, origin) {
   const active = outGroups.filter((g) => g.active);
   const activeBoard = list.filter((b) => b.group_active);
   const lastHit = await D.get("SELECT value FROM settings WHERE key = 'wa_last_hit'");
+  const lastPayload = await D.get("SELECT value FROM settings WHERE key = 'wa_last_payload'");
+  let last = null; try { last = lastPayload ? JSON.parse(lastPayload.value) : null; } catch { /* */ }
   const token = await webhookToken();
   return {
     day: r.day,
     today: dayRange().day,
-    webhook: { url: `${origin}/webhook/whatsapp?token=${token}`, fromEnv: !!process.env.WHATSAPP_WEBHOOK_TOKEN, lastHit: lastHit ? Number(lastHit.value) : null },
+    webhook: { url: `${origin}/webhook/whatsapp?token=${token}`, fromEnv: !!process.env.WHATSAPP_WEBHOOK_TOKEN, lastHit: lastHit ? Number(lastHit.value) : null, last },
     stats: {
       valid: activeBoard.reduce((a, b) => a + b.valid, 0),
       repeated: activeBoard.reduce((a, b) => a + b.repeated, 0),

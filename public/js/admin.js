@@ -417,7 +417,10 @@
         <div class="row"><div class="cred grow" id="wa-url">${esc(w.url)}</div>
           <button class="btn btn-gold btn-sm" id="wa-copy">Copiar</button>
           ${w.fromEnv ? '' : '<button class="btn btn-ghost btn-sm" id="wa-rotate" title="Gera um endereço novo; o antigo para de funcionar">Trocar senha</button>'}</div>
-      </details>`;
+      </details>
+      ${w.last ? `<details><summary>Última mensagem que chegou (para conferir)</summary>
+        <p class="muted" style="margin:10px 0 6px">${fmtDate(w.last.at)} · Resultado: <b>${esc(w.last.result && (w.last.result.ignored ? 'ignorada (' + w.last.result.ignored + ')' : `${w.last.result.saved || 0} perfil(is) salvo(s)`))}</b></p>
+        <div class="cred" style="max-height:220px;overflow:auto;font-size:12px">${esc(w.last.raw)}</div></details>` : ''}`;
     $('#wa-copy').addEventListener('click', () => A.copy(w.url));
     const rot = $('#wa-rotate');
     if (rot) rot.addEventListener('click', async () => {
