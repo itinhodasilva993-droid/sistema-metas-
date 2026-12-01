@@ -189,6 +189,11 @@ function normalize(body) {
   return generic(body);
 }
 
+// "Prospect da Larissa", "PROSPECT DA VITÓRIA", "prospect da vitória"... (sem diferença de maiúscula ou acento)
+function isProspectGroup(name) {
+  return /\bprospec?t/.test(String(name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase());
+}
+
 let lastHitSaved = 0;
 async function markHit() {
   const now = Date.now();
@@ -225,8 +230,11 @@ async function handleInner(body) {
   const at = Math.abs(m.at - now) < 3 * 86400000 ? m.at : now;
   let group = await D.get('SELECT * FROM wa_groups WHERE chat_id = ?', m.chatId);
   if (!group) {
-    await D.run('INSERT OR IGNORE INTO wa_groups (chat_id, name, created_at, last_seen_at) VALUES (?, ?, ?, ?)',
-      m.chatId, (m.chatName || 'Grupo ' + m.chatId.replace(/[-@].*$/, '').slice(-6)).slice(0, 80), now, now);
+    // Só os grupos "Prospect da ..." contam. Eles entram ligados sozinhos.
+    // Grupo com outro nome (família, amigos...) nem é guardado. Sem nome conhecido: entra desligado (dá pra ligar à mão).
+    if (m.chatName && !isProspectGroup(m.chatName)) return { ignored: 'grupo fora do padrão "Prospect da ..."' };
+    await D.run('INSERT OR IGNORE INTO wa_groups (chat_id, name, active, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?)',
+      m.chatId, (m.chatName || 'Grupo ' + m.chatId.replace(/[-@].*$/, '').slice(-6)).slice(0, 80), m.chatName ? 1 : 0, now, now);
     group = await D.get('SELECT * FROM wa_groups WHERE chat_id = ?', m.chatId);
   } else {
     if (m.chatName && !group.custom_name && m.chatName !== group.name) await D.run('UPDATE wa_groups SET name = ?, last_seen_at = ? WHERE id = ?', m.chatName.slice(0, 80), now, group.id);
@@ -381,5 +389,5 @@ async function deleteProfile(id) {
 
 module.exports = {
   ensureSchema, webhookToken, rotateToken, sameSecret, extractHandles, normalize, handleMessage,
-  overview, profiles, updateGroup, deleteGroup, setStatus, deleteProfile, STATUSES,
+  overview, profiles, updateGroup, isProspectGroup, deleteGroup, setStatus, deleteProfile, STATUSES,
 };

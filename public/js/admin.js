@@ -411,7 +411,7 @@
         <ol>
           <li>Na Z-API, crie uma instância e leia o QR code com o seu WhatsApp (Aparelhos conectados → Conectar aparelho).</li>
           <li>Em <b>Webhooks</b>, cole o endereço abaixo no campo <b>"Ao receber"</b> e salve.</li>
-          <li>Quando alguém mandar um @ num grupo, o grupo aparece aqui <b>desligado</b>. Aperte <b>Ligar</b> só nos grupos das meninas.</li>
+          <li>Só contam os grupos com nome <b>"Prospect da ..."</b>. Eles aparecem aqui <b>ligados</b> sozinhos no primeiro @. Os outros grupos (família, amigos) são ignorados.</li>
         </ol>
         <p class="muted" style="margin:12px 0 6px">Endereço do webhook (funciona como senha, não mande pra ninguém):</p>
         <div class="row"><div class="cred grow" id="wa-url">${esc(w.url)}</div>
@@ -430,7 +430,7 @@
   }
   function renderWaGroups(d) {
     const box = $('#wa-groups');
-    if (!d.groups.length) { box.innerHTML = '<div class="empty"><div class="e">💬</div>Nenhum grupo ainda. Assim que alguém mandar um @ num grupo, ele aparece aqui.</div>'; return; }
+    if (!d.groups.length) { box.innerHTML = '<div class="empty"><div class="e">💬</div>Nenhum grupo ainda. Assim que alguém mandar um @ num grupo "Prospect da ...", ele aparece aqui.</div>'; return; }
     box.innerHTML = d.groups.map((g) => {
       const pct = g.target ? Math.min(100, Math.round((g.valid / g.target) * 100)) : 0;
       return `<div class="wa-group ${g.active ? '' : 'off'}" data-id="${g.id}">
