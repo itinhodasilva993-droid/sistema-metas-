@@ -3,7 +3,6 @@
    - Lembrete na quinta às 19h para quem está atrasada na meta
    - Horário de silêncio (23h às 7h): os avisos de "Avaliar perfil" ficam guardados e chegam juntos às 7h
    - Fechamento da semana: à meia-noite de domingo para segunda grava o resultado, a campeã e avisa o ADM
-     (a planilha é gerada na hora do download, sempre com os números atualizados)
    O Render grátis "dorme" sem visitas; quando acorda, o que ficou para trás é enviado (dentro do mesmo dia/semana). */
 const { D, getSettings, setSetting } = require('./db');
 const U = require('./util');
@@ -103,8 +102,7 @@ async function closeWeek(rankingFn, labelFn, weeksBack = 1, { notify = true } = 
   const pend = rows.reduce((a, r) => a + r.pending, 0);
   const lines = [champ ? `Campeã: ${champ.name} (${champ.approved} aprovados)` : 'Nenhum perfil aprovado na semana', `Bateram a meta: ${hit} de ${rows.length}`];
   if (pend) lines.push(`Ainda tem ${pend} perfi${pend === 1 ? 'l' : 's'} dessa semana na fila`);
-  lines.push('Planilha de pagamento pronta 📄');
-  await Push.notifyAdmins({ title: `Semana fechada 🏁 ${label}`, body: lines.join('\n'), url: '/admin#fechamento', tag: 'fechamento' }).catch(() => {});
+  await Push.notifyAdmins({ title: `Semana fechada 🏁 ${label}`, body: lines.join('\n'), url: '/admin#ranking', tag: 'fechamento' }).catch(() => {});
   if (champ) {
     await Push.notifyUser(champ.id, { title: 'Você foi a campeã da semana! 👑', body: `${champ.approved} perfis aprovados de ${label}. Parabéns!`, url: '/painel', tag: 'campea' }).catch(() => {});
   }

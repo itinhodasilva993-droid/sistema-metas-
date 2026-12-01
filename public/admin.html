@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/css/style.css?v=19">
+<link rel="stylesheet" href="/css/style.css?v=20">
 </head>
 <body data-app-bar data-push>
 <div class="app">
@@ -34,7 +34,6 @@
   <button class="tab" data-view="participantes">Participantes</button>
   <button class="tab" data-view="ranking">Ranking</button>
   <button class="tab" data-view="historico">Histórico</button>
-  <button class="tab" data-view="fechamento">Fechamento e planilha</button>
   <button class="tab" data-view="config">Metas e ajustes</button>
 </nav>
 <main>
@@ -66,22 +65,6 @@
       </div>
     <div class="queue" id="q-list"></div>
     <div class="pager" id="q-pager"></div>
-  </section>
-
-  <!-- FECHAMENTO -->
-  <section class="view" id="view-fechamento">
-    <div class="page-head"><div><h1 class="gold-text">Fechamento e planilha</h1><p>Todo domingo à meia-noite o sistema fecha a semana sozinho, define a campeã e te avisa. A planilha abre no Excel ou no Google Planilhas.</p></div></div>
-    <div class="alert" id="f-pending-close"></div>
-    <div class="card glow">
-      <h3>Semana atual <span class="dim" id="f-cur-label" style="text-transform:none;letter-spacing:0;font-size:13px"></span></h3>
-      <p class="muted" style="margin-top:0">Ainda em andamento. Os números mudam até domingo.</p>
-      <div class="row"><a class="btn btn-gold" id="f-cur-sheet" download>📄 Baixar planilha</a><a class="btn btn-ghost" id="f-cur-profiles" download>Perfis aprovados</a></div>
-    </div>
-    <div class="card mt">
-      <h3>Semanas fechadas</h3>
-      <p class="muted" style="margin-top:0">A planilha sempre sai com os números atualizados. Se você aprovar na segunda um perfil enviado no domingo, ele entra.</p>
-      <div id="f-list"></div>
-    </div>
   </section>
 
   <!-- PARTICIPANTES -->
@@ -126,7 +109,7 @@
           <h3 class="mt">Automático</h3>
           <div class="field"><label>Resumo do dia (20h)</label><select class="input" name="auto_summary"><option value="1">Ligado</option><option value="0">Desligado</option></select><div class="hint">Uma notificação pra você com a fila, quem está na frente e quem está atrás.</div></div>
           <div class="field"><label>Lembrete pra quem está atrasada (quinta, 19h)</label><select class="input" name="auto_reminder"><option value="1">Ligado</option><option value="0">Desligado</option></select><div class="hint">Quem tiver menos de 60% da meta recebe um aviso de quantos perfis faltam.</div></div>
-          <div class="field"><label>Fechamento da semana (domingo, meia-noite)</label><select class="input" name="auto_close"><option value="1">Ligado</option><option value="0">Desligado</option></select><div class="hint">Fecha a semana sozinho, define a campeã, avisa você e ela, e deixa a planilha pronta na aba Fechamento e planilha.</div></div>
+          <div class="field"><label>Fechamento da semana (domingo, meia-noite)</label><select class="input" name="auto_close"><option value="1">Ligado</option><option value="0">Desligado</option></select><div class="hint">Fecha a semana sozinho, define a campeã e avisa você e ela.</div></div>
           <div class="field"><label>Horário de silêncio (23h às 7h)</label><select class="input" name="quiet_hours"><option value="1">Ligado</option><option value="0">Desligado</option></select><div class="hint">De madrugada os avisos de "Avaliar perfil" ficam guardados e chegam juntos às 7h.</div></div>
           <button class="btn btn-gold">Salvar</button>
         </form>
@@ -153,8 +136,8 @@
   <div class="footer">SISTEMA DE METAS</div>
 </main>
 </div>
-<script src="/js/common.js?v=19"></script>
-<script src="/js/pwa.js?v=19"></script>
-<script src="/js/admin.js?v=19"></script>
+<script src="/js/common.js?v=20"></script>
+<script src="/js/pwa.js?v=20"></script>
+<script src="/js/admin.js?v=20"></script>
 </body>
 </html>

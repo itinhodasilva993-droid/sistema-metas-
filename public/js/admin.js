@@ -17,7 +17,6 @@
     ranking: loadRanking,
     historico: loadHistory,
     config: loadConfig,
-    fechamento: loadClosings,
   };
 
   document.addEventListener('DOMContentLoaded', async () => {
@@ -353,30 +352,6 @@
       catch (e) { toast(e.message, 'err'); }
     }));
     A.pager($('#h-pager'), d.page, d.pages, (p) => { hState.page = p; loadHistory(); });
-  }
-
-  // ---------------- FECHAMENTO E PLANILHA ----------------
-  const sheetUrl = (start, tipo) => `/api/admin/planilha?semana=${start}${tipo ? '&tipo=' + tipo : ''}`;
-  async function loadClosings() {
-    const d = await api('/api/admin/closings');
-    $('#f-cur-label').textContent = d.current.label;
-    $('#f-cur-sheet').href = sheetUrl(d.current.week_start);
-    $('#f-cur-profiles').href = sheetUrl(d.current.week_start, 'perfis');
-    const al = $('#f-pending-close');
-    if (!d.last.closed) {
-      al.className = 'alert gold';
-      al.innerHTML = `<div class="row" style="justify-content:space-between"><span>A semana ${esc(d.last.label)} ainda não foi fechada${d.autoClose ? ' (o sistema fecha sozinho em instantes)' : ''}.</span><button class="btn btn-gold btn-sm" id="f-close-now">Fechar agora</button></div>`;
-      $('#f-close-now').addEventListener('click', async () => {
-        try { await api('/api/admin/closings/close', { method: 'POST' }); toast('Semana fechada 🏁', 'ok'); loadClosings(); }
-        catch (e) { toast(e.message, 'err'); }
-      });
-    } else { al.className = 'alert'; al.innerHTML = ''; }
-    $('#f-list').innerHTML = d.closings.length ? d.closings.map((c) => `<div class="close-row">
-      <div class="medal" style="font-size:26px">🏁</div>
-      <div class="info"><b>${esc(c.label)}</b><span>${c.champion_name ? `Campeã: ${esc(c.champion_name)} (${c.champion_approved})` : 'Sem campeã'} · Bateram a meta: ${c.hit_count} de ${c.members} · ${c.total_approved} aprovados</span></div>
-      <a class="btn btn-gold btn-sm" href="${sheetUrl(c.week_start)}" download>📄 Planilha</a>
-      <a class="btn btn-ghost btn-sm" href="${sheetUrl(c.week_start, 'perfis')}" download>Perfis</a>
-    </div>`).join('') : '<div class="empty" style="padding:20px">A primeira semana será fechada no domingo à meia-noite.</div>';
   }
 
   // ---------------- CONFIG ----------------
