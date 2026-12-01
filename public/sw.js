@@ -1,6 +1,6 @@
 /* Service worker do Metas GR: deixa o site instalável, abre uma tela simples sem internet
    e mostra as notificações de perfis novos para avaliar. */
-const CACHE = 'metas-gr-v16';
+const CACHE = 'metas-gr-v17';
 const SHELL = ['/offline.html', '/css/style.css?v=15', '/img/logo-gr.png', '/img/icon-192.png'];
 
 self.addEventListener('install', (e) => {
@@ -22,7 +22,7 @@ self.addEventListener('push', (e) => {
   const title = d.title || 'Metas GR';
   e.waitUntil(Promise.all([
     self.registration.showNotification(title, {
-      body: d.body || 'Tem novidade no painel.',
+      body: typeof d.body === 'string' ? d.body : 'Tem novidade no painel.', // body vazio = só o título
       icon: '/img/icon-192.png',
       badge: '/img/badge-96.png',
       tag: (d.tag || 'metas-gr') + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7), // cada aviso aparece e toca separado
