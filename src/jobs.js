@@ -27,9 +27,22 @@ async function adminNewProfiles(who, handles) {
     await setSetting('quiet_queue', JSON.stringify(q.slice(-500)));
     return;
   }
-  for (const h of handles) {
-    await Push.notifyAdmins({ title: 'Avaliar perfil 📲', body: `${who}\n@${h}`, url: '/admin#avaliacao', tag: `novo-perfil-${h}` }).catch(() => {});
-  }
+  await sendEach(handles.map((h) => ({ who, handle: h })));
+}
+
+// Uma notificação para cada perfil, com um intervalo entre elas para o celular
+// mostrar e tocar cada uma separada (sem juntar nem trocar uma pela outra).
+const GAP_MS = 2500;
+let chain = Promise.resolve();
+function sendEach(items) {
+  chain = chain.then(async () => {
+    for (const [i, it] of items.entries()) {
+      if (i) await new Promise((r) => setTimeout(r, GAP_MS));
+      await Push.notifyAdmins({ title: 'Avaliar perfil 📲', body: `${it.who}\n@${it.handle}`, url: '/admin#avaliacao', tag: `novo-perfil-${it.handle}-${Date.now()}` }).catch(() => {});
+    }
+    await new Promise((r) => setTimeout(r, GAP_MS));
+  }).catch(() => {});
+  return chain;
 }
 
 async function flushQuiet(s) {
@@ -37,12 +50,7 @@ async function flushQuiet(s) {
   try { q = JSON.parse(s.quiet_queue || '[]'); } catch { q = []; }
   if (!q.length) return;
   await setSetting('quiet_queue', '[]');
-  const names = [...new Set(q.map((x) => x.who))];
-  await Push.notifyAdmins({
-    title: 'Avaliar perfil 📲',
-    body: `${q.length} perfi${q.length === 1 ? 'l chegou' : 's chegaram'} durante a noite\n${names.slice(0, 4).join(', ')}${names.length > 4 ? ' e outras' : ''}`,
-    url: '/admin#avaliacao', tag: 'noite',
-  });
+  await sendEach(q); // de manhã também chega uma por perfil
 }
 
 async function dailySummary(rankingFn) {
