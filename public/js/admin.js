@@ -19,19 +19,11 @@
     config: loadConfig,
     fechamento: loadClosings,
   };
-  const MENU_NAMES = { dashboard: 'Visão geral', fechamento: 'Fechamento', participantes: 'Participantes', ranking: 'Ranking', historico: 'Histórico', config: 'Ajustes' };
 
   document.addEventListener('DOMContentLoaded', async () => {
     const st = await A.initShell();
     if (!st) return;
-    wireMenu();
-    const show = A.setupTabs((name) => {
-      closeMenu();
-      $('#menu-label').textContent = MENU_NAMES[name] || 'Menu';
-      $('#btn-menu').classList.toggle('on', !!MENU_NAMES[name]);
-      window.scrollTo(0, 0);
-      if (loaders[name]) loaders[name]();
-    });
+    const show = A.setupTabs((name) => loaders[name] && loaders[name]());
     document.addEventListener('click', (e) => { const g = e.target.closest('[data-go]'); if (g) show(g.dataset.go); });
     await loadUsersQuiet();
     refreshBadge();
@@ -39,28 +31,6 @@
     wireQueue(); wireHistory(); wireRanking(); wireConfig();
     $('#btn-new-user').addEventListener('click', newUserModal);
   });
-
-  // ---------------- MENU (tudo que não é a fila) ----------------
-  function wireMenu() {
-    const btn = $('#btn-menu'), sheet = $('#menu-sheet');
-    btn.addEventListener('click', () => (sheet.hidden ? openMenu() : closeMenu()));
-    sheet.addEventListener('click', (e) => { if (e.target === sheet) closeMenu(); });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
-  }
-  function openMenu() {
-    const btn = $('#btn-menu'), sheet = $('#menu-sheet'), panel = sheet.querySelector('.menu-panel');
-    if (window.innerWidth > 640) {
-      const r = btn.getBoundingClientRect();
-      panel.style.top = Math.round(r.bottom + 8) + 'px';
-      panel.style.right = Math.max(12, Math.round(window.innerWidth - r.right)) + 'px';
-    } else { panel.style.top = ''; panel.style.right = ''; }
-    sheet.hidden = false; btn.setAttribute('aria-expanded', 'true');
-  }
-  function closeMenu() {
-    const sheet = $('#menu-sheet');
-    if (sheet) sheet.hidden = true;
-    const btn = $('#btn-menu'); if (btn) btn.setAttribute('aria-expanded', 'false');
-  }
 
   let lastPending = null, lastPushAt = 0;
   document.addEventListener('metas:push', () => { lastPushAt = Date.now(); refreshBadge(); });

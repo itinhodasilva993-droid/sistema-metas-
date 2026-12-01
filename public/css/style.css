@@ -689,3 +689,10 @@ img, svg, video, canvas { max-width: 100%; }
   .rank-item { grid-template-columns: 36px 1fr auto; gap: 10px; padding: 10px 12px; }
   .rank-pos { width: 32px; height: 32px; }
 }
+/* v19: no celular todas as abas aparecem (quebram em linhas, sem rolar escondido) */
+@media (max-width: 640px) {
+  .tabs { flex-wrap: wrap; overflow: visible; gap: 6px; padding: 10px 12px; }
+  .tabs .tab { padding: 8px 12px; font-size: 13px; border: 1px solid var(--line); border-radius: 999px; }
+  .tabs .tab.active { border-color: var(--line-strong); background: rgba(212,175,55,.1); }
+  .tabs .tab.active::after { display: none; }
+}
