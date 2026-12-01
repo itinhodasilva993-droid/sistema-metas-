@@ -806,3 +806,11 @@ img, svg, video, canvas { max-width: 100%; }
   .inf-form { grid-template-columns: 1fr 1fr; }
   .inf-bigchart { height: 180px; }
 }
+.inf-auto { padding: 14px 18px; }
+.inf-auto-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.inf-auto-st { margin-top: 6px; font-size: 13px; color: var(--muted); }
+.inf-auto-st b { color: var(--gold-2); }
+.inf-auto .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 8px; vertical-align: middle; background: var(--dim); }
+.inf-auto .dot.on { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+.inf-auto .dot.wait { background: var(--wait); }
+.inf-auto .dot.bad { background: var(--bad); }

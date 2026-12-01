@@ -173,7 +173,7 @@ async function overview(q = {}) {
     ...p,
     series: (byH.get(p.handle.toLowerCase()) || []).map((s) => ({ id: s.id, day: s.day, followers: s.followers, following: s.following, posts: s.posts, last_post: s.last_post, story_views: s.story_views, profile_views: s.profile_views, note: s.note })),
   }));
-  return { today: day0, totals, people, items, total: list.length, page, pages };
+  return { today: day0, totals, people, items, total: list.length, page, pages, auto: await autoInfo() };
 }
 
 async function addProfile(b) {
@@ -226,4 +226,100 @@ async function deleteStats(id) {
   return { ok: true };
 }
 
-module.exports = { overview, addProfile, removeManual, saveStats, deleteStats, num };
+
+// ---------------- Atualização automática (Apify) ----------------
+// Só funciona com APIFY_TOKEN no Render. Roda todo domingo (a partir das 9h) e pelo botão "Atualizar agora".
+// Usa o robô público "apify/instagram-profile-scraper": seguidores, seguindo, posts e datas dos últimos posts.
+const APIFY_ACTOR = process.env.APIFY_ACTOR || 'apify~instagram-profile-scraper';
+const AUTO_WD = 7, AUTO_HOUR = 9;
+let running = false;
+const getS = async (k) => { const r = await D.get('SELECT value FROM settings WHERE key = ?', k); return r ? r.value : null; };
+const setS = (k, v) => D.run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', k, String(v));
+
+async function autoInfo() {
+  let last = null;
+  try { last = JSON.parse((await getS('influ_auto_info')) || 'null'); } catch { /* */ }
+  return { enabled: !!process.env.APIFY_TOKEN, running, last };
+}
+
+async function apify(path, opts = {}) {
+  const sep = path.includes('?') ? '&' : '?';
+  const r = await fetch(`${process.env.APIFY_BASE || 'https://api.apify.com/v2'}${path}${sep}token=${encodeURIComponent(process.env.APIFY_TOKEN)}`, {
+    method: opts.method || 'GET',
+    headers: opts.body ? { 'content-type': 'application/json' } : undefined,
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  const txt = await r.text();
+  let j = null; try { j = JSON.parse(txt); } catch { /* */ }
+  if (!r.ok) {
+    const msg = (j && j.error && j.error.message) || txt.slice(0, 200);
+    throw new Error(r.status === 401 ? 'APIFY_TOKEN inválido (confira o token no Render).' : r.status === 402 ? 'Os créditos do Apify acabaram neste mês.' : `Apify respondeu ${r.status}: ${msg}`);
+  }
+  return j;
+}
+
+async function refreshAll(userId = null) {
+  if (!process.env.APIFY_TOKEN) return { error: 'Falta colocar o APIFY_TOKEN no Render.' };
+  if (running) return { error: 'Já está atualizando. Aguarde alguns minutos.' };
+  running = true;
+  const started = Date.now();
+  try {
+    await ensureSchema();
+    const handles = [...new Set((await allProfiles()).map((p) => p.handle.toLowerCase()))];
+    if (!handles.length) return { ok: true, updated: 0 };
+    const run = await apify(`/acts/${APIFY_ACTOR}/runs`, { method: 'POST', body: { usernames: handles } });
+    const runId = run.data.id;
+    let st = run.data;
+    const deadline = Date.now() + 45 * 60000;
+    while (!['SUCCEEDED', 'FAILED', 'ABORTED', 'TIMED-OUT'].includes(st.status)) {
+      if (Date.now() > deadline) throw new Error('O Apify demorou demais (mais de 45 minutos).');
+      await new Promise((r) => setTimeout(r, 15000));
+      st = (await apify(`/actor-runs/${runId}`)).data;
+    }
+    if (st.status !== 'SUCCEEDED') throw new Error(`O robô do Apify terminou com status ${st.status}.`);
+    const items = await apify(`/datasets/${st.defaultDatasetId}/items?clean=true&format=json`);
+    const day = today();
+    let updated = 0, priv = 0;
+    for (const it of Array.isArray(items) ? items : []) {
+      const h = String(it.username || '').toLowerCase();
+      if (!h || !handles.includes(h)) continue;
+      if (it.private) priv++;
+      let lastPost = null;
+      for (const p of it.latestPosts || []) {
+        const t = p && p.timestamp ? Date.parse(p.timestamp) : NaN;
+        if (!Number.isNaN(t)) { const lp = U.localParts(t); const d = `${lp.y}-${pad(lp.m)}-${pad(lp.d)}`; if (!lastPost || d > lastPost) lastPost = d; }
+      }
+      if (it.followersCount == null && it.postsCount == null) continue;
+      // não apaga stories/visitas lançados à mão no mesmo dia
+      await D.run(`INSERT INTO profile_stats (handle, day, followers, following, posts, last_post, source, created_at, created_by)
+        VALUES (?, ?, ?, ?, ?, ?, 'apify', ?, ?)
+        ON CONFLICT(handle, day) DO UPDATE SET followers = excluded.followers, following = excluded.following, posts = excluded.posts,
+          last_post = COALESCE(excluded.last_post, profile_stats.last_post), source = 'apify', created_at = excluded.created_at`,
+      h, day, it.followersCount ?? null, it.followsCount ?? null, it.postsCount ?? null, lastPost, Date.now(), userId);
+      updated++;
+    }
+    const info = { at: Date.now(), ok: true, asked: handles.length, updated, private: priv, secs: Math.round((Date.now() - started) / 1000) };
+    await setS('influ_auto_info', JSON.stringify(info));
+    console.log(`✔ Margem das influ: ${updated}/${handles.length} perfis atualizados pelo Apify`);
+    return { ok: true, ...info };
+  } catch (e) {
+    await setS('influ_auto_info', JSON.stringify({ at: Date.now(), ok: false, error: e.message }));
+    console.error('✖ Margem das influ (Apify):', e.message);
+    return { error: e.message };
+  } finally { running = false; }
+}
+
+async function autoTick() {
+  if (!process.env.APIFY_TOKEN || running) return;
+  try {
+    const p = U.localParts(Date.now());
+    if (p.wd !== AUTO_WD || p.h < AUTO_HOUR) return;
+    const day = today();
+    if ((await getS('influ_auto_day')) === day) return;
+    await setS('influ_auto_day', day);
+    await refreshAll();
+  } catch (e) { console.error('✖ Margem das influ (agenda):', e.message); }
+}
+function start() { setInterval(autoTick, 10 * 60000).unref(); setTimeout(autoTick, 60000).unref(); }
+
+module.exports = { overview, addProfile, removeManual, saveStats, deleteStats, num, refreshAll, autoInfo, start };

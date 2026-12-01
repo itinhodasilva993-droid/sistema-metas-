@@ -579,6 +579,7 @@
       ['Postando', nf.format(t.active), 'postaram nos últimos 7 dias', '🔥'],
       ['Parados', nf.format(t.stopped), 'sem post há mais de 14 dias', '💤'],
     ].map(([k, v, s, i]) => `<div class="card stat"><div class="ico">${i}</div><div class="k">${k}</div><div class="v gold-text">${v}</div><div class="s">${s}</div></div>`).join('');
+    renderInfAuto(d.auto);
     const sel = $('#inf-who'); const cur = sel.value;
     sel.innerHTML = '<option value="">Todas as meninas</option>' + d.people.map((n) => `<option ${n === cur ? 'selected' : ''}>${esc(n)}</option>`).join('');
     const box = $('#inf-list');
@@ -607,6 +608,27 @@
       });
     }
     A.pager($('#inf-pager'), d.page, d.pages, (pg) => { infState.page = pg; loadInflu(); });
+  }
+  let infPoll = null;
+  function renderInfAuto(a) {
+    const box = $('#inf-auto');
+    if (!a) { box.style.display = 'none'; return; }
+    const L = a.last;
+    let st;
+    if (!a.enabled) st = '<span class="dot wait"></span>Desligada. Para os números virem sozinhos, crie a conta no Apify e coloque o <b>APIFY_TOKEN</b> no Render.';
+    else if (a.running) st = '<span class="dot wait"></span>Atualizando agora... pode levar alguns minutos.';
+    else if (!L) st = '<span class="dot on"></span>Ligada. Atualiza sozinha todo domingo às 9h.';
+    else if (L.ok) st = `<span class="dot on"></span>Última atualização ${fmtDate(L.at)}: ${L.updated} de ${L.asked} perfis${L.private ? ` (${L.private} privados)` : ''}. Próxima: domingo às 9h.`;
+    else st = `<span class="dot bad"></span>A última tentativa falhou (${fmtDate(L.at)}): ${esc(L.error)}`;
+    box.innerHTML = `<div class="inf-auto-row"><div><div class="tg-k">Atualização automática (Apify)</div><div class="inf-auto-st">${st}</div></div>
+      ${a.enabled ? `<button class="btn btn-gold btn-sm" id="inf-refresh" ${a.running ? 'disabled' : ''}>Atualizar agora</button>` : ''}</div>`;
+    const b = $('#inf-refresh');
+    if (b) b.addEventListener('click', async () => {
+      if (!(await confirmBox('Atualizar todos os perfis agora? Isso usa créditos do Apify (cerca de US$ 2,60 a cada 1.000 perfis).', 'Atualizar'))) return;
+      try { await api('/api/admin/influ/refresh', { method: 'POST' }); toast('Atualizando... os números aparecem em alguns minutos.', 'ok'); loadInflu(); } catch (e) { toast(e.message, 'err'); }
+    });
+    clearTimeout(infPoll);
+    if (a.running) infPoll = setTimeout(() => { if ($('#view-influ').classList.contains('active')) loadInflu(); }, 20000);
   }
   function addProfileModal() {
     modal(`<h2>Adicionar perfil</h2><p class="muted" style="margin-top:-6px">Os perfis aprovados já entram sozinhos. Use isto só para um perfil de fora (ex.: uma influ da agência).</p><div class="alert err" data-err></div>

@@ -700,6 +700,13 @@ app.get('/api/admin/influ', requireAdmin, async (req, res) => res.json(await INF
 app.post('/api/admin/influ', requireAdmin, async (req, res) => waSend(res, await INF.addProfile(req.body || {})));
 app.delete('/api/admin/influ/manual/:handle', requireAdmin, async (req, res) => waSend(res, await INF.removeManual(req.params.handle)));
 app.post('/api/admin/influ/stats/:handle', requireAdmin, async (req, res) => waSend(res, await INF.saveStats(req.params.handle, req.body || {}, req.user.id)));
+app.post('/api/admin/influ/refresh', requireAdmin, async (req, res) => {
+  const info = await INF.autoInfo();
+  if (!info.enabled) return bad(res, 'Falta colocar o APIFY_TOKEN no Render.');
+  if (info.running) return bad(res, 'Já está atualizando. Aguarde alguns minutos.');
+  INF.refreshAll(req.user.id); // roda em segundo plano (pode levar alguns minutos)
+  res.json({ ok: true });
+});
 app.delete('/api/admin/influ/stats/:id', requireAdmin, async (req, res) => waSend(res, await INF.deleteStats(parseInt(req.params.id, 10))));
 
 app.use('/api', (req, res) => bad(res, 'Rota não encontrada.', 404));
@@ -749,6 +756,7 @@ if (require.main === module) {
     WA.ensureSchema().catch((e) => console.error('  ✖ Tabelas do WhatsApp:', e.message));
     if (await needsSetup()) console.log(`  Primeiro acesso: abra /setup para criar a conta ADM.\n`);
     Jobs.start(weeklyRanking, weekLabel);
+    INF.start();
   }).catch((e) => { console.error('  ✖ Falha ao conectar no banco de dados:', e && e.message ? e.message : e); });
 }
 
