@@ -2,6 +2,8 @@
    - Resumo diário para o ADM às 20h
    - Lembrete na quinta às 19h para quem está atrasada na meta
    - Horário de silêncio (23h às 7h): os avisos de "Avaliar perfil" ficam guardados e chegam juntos às 7h
+   - Fechamento da semana: à meia-noite de domingo para segunda grava o resultado, a campeã e avisa o ADM
+     (a planilha é gerada na hora do download, sempre com os números atualizados)
    O Render grátis "dorme" sem visitas; quando acorda, o que ficou para trás é enviado (dentro do mesmo dia/semana). */
 const { D, getSettings, setSetting } = require('./db');
 const U = require('./util');
@@ -74,8 +76,43 @@ async function behindReminder(rankingFn) {
   }
 }
 
+// Lista da semana com a meta extra alcançada por cada participante (usada no fechamento e na planilha)
+async function weekRows(rankingFn, range) {
+  const [rank, tiers] = await Promise.all([rankingFn(range), D.all('SELECT name, target, reward FROM tiers ORDER BY target ASC')]);
+  return rank.map((r) => {
+    const tier = tiers.filter((t) => r.approved >= t.target).pop() || null;
+    return { ...r, tier: tier ? tier.name : '', reward: tier ? (tier.reward || '') : '' };
+  });
+}
+
+async function closeWeek(rankingFn, labelFn, weeksBack = 1, { notify = true } = {}) {
+  const range = U.weekRange(Date.now(), weeksBack);
+  if (range.end > Date.now()) return null; // semana ainda não acabou
+  const exists = await D.get('SELECT week_start FROM week_closings WHERE week_start = ?', range.start);
+  if (exists) return null;
+  const rows = await weekRows(rankingFn, range);
+  if (!rows.length) return null;
+  const champ = rows[0].approved > 0 ? rows[0] : null;
+  const hit = rows.filter((r) => r.hit).length;
+  const total = rows.reduce((a, r) => a + r.approved, 0);
+  const label = labelFn(range);
+  const data = rows.map((r) => ({ id: r.id, name: r.name, position: r.position, goal: r.goal, approved: r.approved, rejected: r.rejected, pending: r.pending, sent: r.sent, hit: r.hit, tier: r.tier, reward: r.reward }));
+  const ins = await D.run(`INSERT OR IGNORE INTO week_closings (week_start, week_end, label, closed_at, champion_name, champion_approved, hit_count, members, total_approved, data)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, range.start, range.end, label, Date.now(), champ ? champ.name : null, champ ? champ.approved : null, hit, rows.length, total, JSON.stringify(data));
+  if (!ins.changes || !notify) return { label };
+  const pend = rows.reduce((a, r) => a + r.pending, 0);
+  const lines = [champ ? `Campeã: ${champ.name} (${champ.approved} aprovados)` : 'Nenhum perfil aprovado na semana', `Bateram a meta: ${hit} de ${rows.length}`];
+  if (pend) lines.push(`Ainda tem ${pend} perfi${pend === 1 ? 'l' : 's'} dessa semana na fila`);
+  lines.push('Planilha de pagamento pronta 📄');
+  await Push.notifyAdmins({ title: `Semana fechada 🏁 ${label}`, body: lines.join('\n'), url: '/admin#fechamento', tag: 'fechamento' }).catch(() => {});
+  if (champ) {
+    await Push.notifyUser(champ.id, { title: 'Você foi a campeã da semana! 👑', body: `${champ.approved} perfis aprovados de ${label}. Parabéns!`, url: '/painel', tag: 'campea' }).catch(() => {});
+  }
+  return { label };
+}
+
 let running = false;
-async function tick(rankingFn) {
+async function tick(rankingFn, labelFn) {
   if (running) return;
   running = true;
   try {
@@ -93,14 +130,28 @@ async function tick(rankingFn) {
       await setSetting('last_reminder', week);
       await behindReminder(rankingFn);
     }
+    if (on(s.auto_close)) await closeWeek(rankingFn, labelFn, 1);
   } catch (e) {
     console.error('  Falha nas tarefas automáticas:', e.message);
   } finally { running = false; }
 }
 
-function start(rankingFn) {
-  setTimeout(() => tick(rankingFn), 15000).unref();
-  setInterval(() => tick(rankingFn), 60000).unref();
+// Mantém o site acordado: o Render grátis dorme depois de 15 min sem visitas.
+// O próprio servidor visita o endereço público a cada 10 min (passa pelo Render, então conta como visita).
+// Se mesmo assim ele dormir (ex.: reinício do Render), o robô do GitHub (.github/workflows/manter-acordado.yml) acorda de novo.
+function keepAwake() {
+  const base = process.env.KEEP_AWAKE_URL || process.env.RENDER_EXTERNAL_URL;
+  if (!base || process.env.KEEP_AWAKE === '0') return;
+  const url = base.replace(/\/+$/, '') + '/api/ping';
+  const ping = () => fetch(url, { headers: { 'User-Agent': 'metas-keep-awake' } }).catch(() => {});
+  setInterval(ping, 10 * 60 * 1000).unref();
+  console.log('  Mantendo o site acordado (ping a cada 10 min).');
 }
 
-module.exports = { start, adminNewProfiles, isQuiet };
+function start(rankingFn, labelFn) {
+  setTimeout(() => tick(rankingFn, labelFn), 15000).unref();
+  setInterval(() => tick(rankingFn, labelFn), 60000).unref();
+  keepAwake();
+}
+
+module.exports = { start, adminNewProfiles, isQuiet, closeWeek, weekRows };

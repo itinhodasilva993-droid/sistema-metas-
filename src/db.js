@@ -60,6 +60,18 @@ const SCHEMA = [
     ua TEXT,
     created_at INTEGER NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS week_closings (
+    week_start INTEGER PRIMARY KEY,
+    week_end INTEGER NOT NULL,
+    label TEXT NOT NULL,
+    closed_at INTEGER NOT NULL,
+    champion_name TEXT,
+    champion_approved INTEGER,
+    hit_count INTEGER NOT NULL DEFAULT 0,
+    members INTEGER NOT NULL DEFAULT 0,
+    total_approved INTEGER NOT NULL DEFAULT 0,
+    data TEXT
+  )`,
 ];
 
 const DEFAULT_SETTINGS = {
@@ -68,6 +80,7 @@ const DEFAULT_SETTINGS = {
   auto_summary: '1',
   auto_reminder: '1',
   quiet_hours: '1',
+  auto_close: '1',
   message: 'Bem-vinda! Envie os perfis do Instagram e acompanhe sua meta da semana. Bora bater os 140! 🏆',
 };
 
@@ -169,7 +182,7 @@ async function getSettings() {
   s.weekly_goal = Math.max(1, parseInt(s.weekly_goal, 10) || 140);
   delete s.tiers_seeded;
   delete s.gr_renamed;
-  delete s.quiet_queue; delete s.last_summary; delete s.last_reminder;
+  delete s.quiet_queue; delete s.last_summary; delete s.last_reminder; delete s.closing_started;
   return s;
 }
 

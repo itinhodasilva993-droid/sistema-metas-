@@ -17,6 +17,8 @@ const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1); // necessário atrás de proxy (Render, Railway, Nginx...)
 app.use(express.json({ limit: '200kb' }));
+// Ping leve (não usa o banco): usado para manter o site acordado no Render grátis
+app.get('/api/ping', (req, res) => { res.set('Cache-Control', 'no-store'); res.type('text').send('ok'); });
 app.use(async (req, res, next) => {
   try { await ready(); } catch (e) { console.error('Banco indisponível:', e.message); return res.status(503).send('Banco de dados indisponível. Tente de novo em instantes.'); }
   next();
@@ -576,7 +578,7 @@ app.put('/api/admin/settings', requireAdmin, async (req, res) => {
   }
   if (b.site_name !== undefined) await setSetting('site_name', String(b.site_name).trim().slice(0, 40) || 'Metas GR');
   if (b.message !== undefined) await setSetting('message', String(b.message).slice(0, 500));
-  for (const k of ['auto_summary', 'auto_reminder', 'quiet_hours']) if (b[k] !== undefined) await setSetting(k, b[k] === '1' || b[k] === true || b[k] === 'on' ? '1' : '0');
+  for (const k of ['auto_summary', 'auto_reminder', 'quiet_hours', 'auto_close']) if (b[k] !== undefined) await setSetting(k, b[k] === '1' || b[k] === true || b[k] === 'on' ? '1' : '0');
   res.json({ ok: true, settings: (await getSettings()) });
 });
 
@@ -592,6 +594,60 @@ app.post('/api/admin/tiers', requireAdmin, async (req, res) => {
 app.delete('/api/admin/tiers/:id', requireAdmin, async (req, res) => {
   await D.run('DELETE FROM tiers WHERE id = ?', parseInt(req.params.id, 10));
   res.json({ ok: true });
+});
+
+// ---------------- Fechamento semanal e planilha ----------------
+app.get('/api/admin/closings', requireAdmin, async (req, res) => {
+  const rows = await D.all('SELECT week_start, week_end, label, closed_at, champion_name, champion_approved, hit_count, members, total_approved FROM week_closings ORDER BY week_start DESC LIMIT 26');
+  const cur = U.weekRange(), last = U.weekRange(Date.now(), 1);
+  const lastClosed = rows.some((r) => r.week_start === last.start);
+  const settings = await getSettings();
+  res.json({
+    current: { week_start: cur.start, label: weekLabel(cur) },
+    last: { week_start: last.start, label: weekLabel(last), closed: lastClosed },
+    autoClose: String(settings.auto_close) !== '0',
+    closings: rows,
+  });
+});
+
+app.post('/api/admin/closings/close', requireAdmin, async (req, res) => {
+  const r = await Jobs.closeWeek(weeklyRanking, weekLabel, 1, { notify: false });
+  res.json({ ok: true, closed: !!r });
+});
+
+const csvCell = (v) => {
+  const t = v === null || v === undefined ? '' : String(v);
+  const safe = /^[=+\-@]/.test(t) ? "'" + t : t; // evita fórmulas ao abrir no Excel
+  return /[";\r\n]/.test(safe) ? '"' + safe.replace(/"/g, '""') + '"' : safe;
+};
+const toCsv = (rows) => '\ufeff' + rows.map((r) => r.map(csvCell).join(';')).join('\r\n') + '\r\n';
+
+app.get('/api/admin/planilha', requireAdmin, async (req, res) => {
+  const startMs = parseInt(req.query.semana, 10);
+  const range = U.weekRange(Number.isFinite(startMs) && startMs > 0 ? startMs + 3600000 : Date.now());
+  const label = weekLabel(range);
+  const f = new Intl.DateTimeFormat('pt-BR', { timeZone: U.TZ, day: '2-digit', month: '2-digit', year: 'numeric' });
+  const fDay = (ms) => f.format(ms).replace(/\//g, '-');
+  let csv, name;
+  if (req.query.tipo === 'perfis') {
+    const items = await D.all(`SELECT u.name, s.handle, s.url, s.created_at, s.reviewed_at FROM submissions s JOIN users u ON u.id = s.user_id
+      WHERE s.status = 'approved' AND s.created_at >= ? AND s.created_at < ? ORDER BY u.name COLLATE NOCASE, s.created_at`, range.start, range.end);
+    const dt = new Intl.DateTimeFormat('pt-BR', { timeZone: U.TZ, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    csv = toCsv([['Participante', 'Perfil (@)', 'Link', 'Enviado em', 'Aprovado em'],
+      ...items.map((i) => [i.name, i.handle, i.url, dt.format(i.created_at), i.reviewed_at ? dt.format(i.reviewed_at) : ''])]);
+    name = `perfis-aprovados-${fDay(range.start)}.csv`;
+  } else {
+    const rows = await Jobs.weekRows(weeklyRanking, range);
+    csv = toCsv([[`Semana ${label}`], [],
+      ['Posição', 'Participante', 'Meta', 'Aprovados', 'Recusados', 'Em avaliação', 'Enviados', 'Bateu a meta', 'Meta extra', 'Recompensa', 'Valor a pagar (R$)'],
+      ...rows.map((r) => [r.position + 'º', r.name, r.goal, r.approved, r.rejected, r.pending, r.sent, r.hit ? 'SIM' : 'não', r.tier, r.reward, '']),
+      [], ['', 'TOTAL', '', rows.reduce((a, r) => a + r.approved, 0), rows.reduce((a, r) => a + r.rejected, 0), rows.reduce((a, r) => a + r.pending, 0), rows.reduce((a, r) => a + r.sent, 0), `${rows.filter((r) => r.hit).length} de ${rows.length}`]]);
+    name = `planilha-semana-${fDay(range.start)}.csv`;
+  }
+  res.set('Cache-Control', 'no-store');
+  res.set('Content-Type', 'text/csv; charset=utf-8');
+  res.set('Content-Disposition', `attachment; filename="${name}"`);
+  res.send(csv);
 });
 
 app.use('/api', (req, res) => bad(res, 'Rota não encontrada.', 404));
@@ -639,7 +695,7 @@ if (require.main === module) {
   ready().then(async () => {
     console.log('  ✔ Banco de dados conectado.');
     if (await needsSetup()) console.log(`  Primeiro acesso: abra /setup para criar a conta ADM.\n`);
-    Jobs.start(weeklyRanking);
+    Jobs.start(weeklyRanking, weekLabel);
   }).catch((e) => { console.error('  ✖ Falha ao conectar no banco de dados:', e && e.message ? e.message : e); });
 }
 

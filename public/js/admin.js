@@ -17,12 +17,21 @@
     ranking: loadRanking,
     historico: loadHistory,
     config: loadConfig,
+    fechamento: loadClosings,
   };
+  const MENU_NAMES = { dashboard: 'Visão geral', fechamento: 'Fechamento', participantes: 'Participantes', ranking: 'Ranking', historico: 'Histórico', config: 'Ajustes' };
 
   document.addEventListener('DOMContentLoaded', async () => {
     const st = await A.initShell();
     if (!st) return;
-    const show = A.setupTabs((name) => loaders[name] && loaders[name]());
+    wireMenu();
+    const show = A.setupTabs((name) => {
+      closeMenu();
+      $('#menu-label').textContent = MENU_NAMES[name] || 'Menu';
+      $('#btn-menu').classList.toggle('on', !!MENU_NAMES[name]);
+      window.scrollTo(0, 0);
+      if (loaders[name]) loaders[name]();
+    });
     document.addEventListener('click', (e) => { const g = e.target.closest('[data-go]'); if (g) show(g.dataset.go); });
     await loadUsersQuiet();
     refreshBadge();
@@ -30,6 +39,28 @@
     wireQueue(); wireHistory(); wireRanking(); wireConfig();
     $('#btn-new-user').addEventListener('click', newUserModal);
   });
+
+  // ---------------- MENU (tudo que não é a fila) ----------------
+  function wireMenu() {
+    const btn = $('#btn-menu'), sheet = $('#menu-sheet');
+    btn.addEventListener('click', () => (sheet.hidden ? openMenu() : closeMenu()));
+    sheet.addEventListener('click', (e) => { if (e.target === sheet) closeMenu(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
+  }
+  function openMenu() {
+    const btn = $('#btn-menu'), sheet = $('#menu-sheet'), panel = sheet.querySelector('.menu-panel');
+    if (window.innerWidth > 640) {
+      const r = btn.getBoundingClientRect();
+      panel.style.top = Math.round(r.bottom + 8) + 'px';
+      panel.style.right = Math.max(12, Math.round(window.innerWidth - r.right)) + 'px';
+    } else { panel.style.top = ''; panel.style.right = ''; }
+    sheet.hidden = false; btn.setAttribute('aria-expanded', 'true');
+  }
+  function closeMenu() {
+    const sheet = $('#menu-sheet');
+    if (sheet) sheet.hidden = true;
+    const btn = $('#btn-menu'); if (btn) btn.setAttribute('aria-expanded', 'false');
+  }
 
   let lastPending = null, lastPushAt = 0;
   document.addEventListener('metas:push', () => { lastPushAt = Date.now(); refreshBadge(); });
@@ -97,6 +128,7 @@
     renderQueue();
     A.pager($('#q-pager'), d.page, d.pages, (p) => { qState.page = p; loadQueue(); });
     $('#badge-pending').textContent = d.total; $('#badge-pending').dataset.n = d.total;
+    $('#q-count').textContent = d.total ? `${d.total} perfi${d.total === 1 ? 'l esperando' : 's esperando'}. Toque no @ para abrir o Instagram, depois aprove ou recuse.` : 'Nenhum perfil esperando agora.';
   }
 
   function renderQueue() {
@@ -340,6 +372,30 @@
     A.pager($('#h-pager'), d.page, d.pages, (p) => { hState.page = p; loadHistory(); });
   }
 
+  // ---------------- FECHAMENTO E PLANILHA ----------------
+  const sheetUrl = (start, tipo) => `/api/admin/planilha?semana=${start}${tipo ? '&tipo=' + tipo : ''}`;
+  async function loadClosings() {
+    const d = await api('/api/admin/closings');
+    $('#f-cur-label').textContent = d.current.label;
+    $('#f-cur-sheet').href = sheetUrl(d.current.week_start);
+    $('#f-cur-profiles').href = sheetUrl(d.current.week_start, 'perfis');
+    const al = $('#f-pending-close');
+    if (!d.last.closed) {
+      al.className = 'alert gold';
+      al.innerHTML = `<div class="row" style="justify-content:space-between"><span>A semana ${esc(d.last.label)} ainda não foi fechada${d.autoClose ? ' (o sistema fecha sozinho em instantes)' : ''}.</span><button class="btn btn-gold btn-sm" id="f-close-now">Fechar agora</button></div>`;
+      $('#f-close-now').addEventListener('click', async () => {
+        try { await api('/api/admin/closings/close', { method: 'POST' }); toast('Semana fechada 🏁', 'ok'); loadClosings(); }
+        catch (e) { toast(e.message, 'err'); }
+      });
+    } else { al.className = 'alert'; al.innerHTML = ''; }
+    $('#f-list').innerHTML = d.closings.length ? d.closings.map((c) => `<div class="close-row">
+      <div class="medal" style="font-size:26px">🏁</div>
+      <div class="info"><b>${esc(c.label)}</b><span>${c.champion_name ? `Campeã: ${esc(c.champion_name)} (${c.champion_approved})` : 'Sem campeã'} · Bateram a meta: ${c.hit_count} de ${c.members} · ${c.total_approved} aprovados</span></div>
+      <a class="btn btn-gold btn-sm" href="${sheetUrl(c.week_start)}" download>📄 Planilha</a>
+      <a class="btn btn-ghost btn-sm" href="${sheetUrl(c.week_start, 'perfis')}" download>Perfis</a>
+    </div>`).join('') : '<div class="empty" style="padding:20px">A primeira semana será fechada no domingo à meia-noite.</div>';
+  }
+
   // ---------------- CONFIG ----------------
   function wireConfig() {
     $('#cfg-form').addEventListener('submit', async (e) => {
@@ -366,7 +422,7 @@
     f.elements.weekly_goal.value = d.settings.weekly_goal;
     f.elements.site_name.value = d.settings.site_name;
     f.elements.message.value = d.settings.message;
-    for (const k of ['auto_summary', 'auto_reminder', 'quiet_hours']) f.elements[k].value = String(d.settings[k]) === '0' ? '0' : '1';
+    for (const k of ['auto_summary', 'auto_reminder', 'quiet_hours', 'auto_close']) f.elements[k].value = String(d.settings[k]) === '0' ? '0' : '1';
     $('#access-link').textContent = accessUrl();
     const medals = ['🥈', '🥇', '💎', '👑', '🔥'];
     $('#tier-list').innerHTML = d.tiers.length ? d.tiers.map((t, i) => `<div class="tier hit"><div class="medal">${medals[i] || '★'}</div>

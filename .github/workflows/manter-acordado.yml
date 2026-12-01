@@ -1,0 +1,19 @@
+# Mantém o site acordado: o Render grátis dorme depois de 15 min sem visitas.
+# Este robô do GitHub visita o site a cada 10 minutos (de graça em repositório público).
+name: Manter site acordado
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Visitar o site
+        run: |
+          for i in 1 2 3; do
+            if curl -fsS --max-time 60 https://sistema-metas-1h1q.onrender.com/api/ping; then echo " acordado"; exit 0; fi
+            sleep 20
+          done
+          echo "Site não respondeu (pode estar fazendo deploy)."

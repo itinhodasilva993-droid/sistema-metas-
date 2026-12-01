@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/css/style.css?v=17">
+<link rel="stylesheet" href="/css/style.css?v=18">
 </head>
 <body data-app-bar data-push>
 <div class="app">
@@ -28,14 +28,20 @@
     <button class="btn btn-ghost btn-sm" id="btn-logout">Sair</button>
   </div>
 </header>
-<nav class="tabs">
-  <button class="tab" data-view="dashboard">Dashboard</button>
-  <button class="tab" data-view="avaliacao">Avaliação <span class="badge" id="badge-pending" data-n="0"></span></button>
-  <button class="tab" data-view="participantes">Participantes</button>
-  <button class="tab" data-view="ranking">Ranking</button>
-  <button class="tab" data-view="historico">Histórico</button>
-  <button class="tab" data-view="config">Metas e ajustes</button>
+<nav class="tabs tabs-simple">
+  <button class="tab" data-view="avaliacao">Fila de perfis <span class="badge" id="badge-pending" data-n="0"></span></button>
+  <button class="tab tab-menu" id="btn-menu" type="button" aria-haspopup="true" aria-expanded="false"><span class="burger">☰</span> <span id="menu-label">Menu</span></button>
 </nav>
+<div class="menu-sheet" id="menu-sheet" hidden>
+  <div class="menu-panel" role="menu">
+    <button class="tab menu-item" data-view="dashboard"><i>📊</i>Visão geral</button>
+    <button class="tab menu-item" data-view="fechamento"><i>🏁</i>Fechamento e planilha</button>
+    <button class="tab menu-item" data-view="participantes"><i>👥</i>Participantes</button>
+    <button class="tab menu-item" data-view="ranking"><i>🏆</i>Ranking</button>
+    <button class="tab menu-item" data-view="historico"><i>🗂</i>Histórico</button>
+    <button class="tab menu-item" data-view="config"><i>⚙</i>Metas e ajustes</button>
+  </div>
+</div>
 <main>
   <!-- DASHBOARD -->
   <section class="view" id="view-dashboard">
@@ -52,18 +58,37 @@
     </div>
   </section>
 
-  <!-- AVALIAÇÃO -->
+  <!-- AVALIAÇÃO (tela inicial) -->
   <section class="view" id="view-avaliacao">
-    <div class="page-head"><div><h1 class="gold-text">Avaliação de perfis</h1><p>Clique no perfil para abrir o Instagram, confira e aprove ou recuse.</p></div></div>
-    <div class="toolbar">
-      <input class="input" id="q-search" placeholder="Buscar @perfil ou nome...">
-      <select class="input" id="q-user" style="flex:0 1 220px"><option value="">Todas as participantes</option></select>
-      <label class="row" style="margin:0;gap:8px;color:var(--muted)"><input type="checkbox" class="checkbox" id="q-all"> Selecionar todos</label>
-      <button class="btn btn-ok btn-sm" id="q-bulk-ok" disabled>Aprovar selecionados</button>
-      <button class="btn btn-bad btn-sm" id="q-bulk-no" disabled>Recusar selecionados</button>
-    </div>
+    <div class="page-head"><div><h1 class="gold-text">Fila de perfis</h1><p id="q-count">Toque no @ para abrir o Instagram, depois aprove ou recuse.</p></div></div>
+    <details class="q-more">
+      <summary>Buscar e aprovar vários de uma vez</summary>
+      <div class="toolbar">
+        <input class="input" id="q-search" placeholder="Buscar @perfil ou nome...">
+        <select class="input" id="q-user" style="flex:0 1 220px"><option value="">Todas as participantes</option></select>
+        <label class="row" style="margin:0;gap:8px;color:var(--muted)"><input type="checkbox" class="checkbox" id="q-all"> Selecionar todos</label>
+        <button class="btn btn-ok btn-sm" id="q-bulk-ok" disabled>Aprovar selecionados</button>
+        <button class="btn btn-bad btn-sm" id="q-bulk-no" disabled>Recusar selecionados</button>
+      </div>
+    </details>
     <div class="queue" id="q-list"></div>
     <div class="pager" id="q-pager"></div>
+  </section>
+
+  <!-- FECHAMENTO -->
+  <section class="view" id="view-fechamento">
+    <div class="page-head"><div><h1 class="gold-text">Fechamento e planilha</h1><p>Todo domingo à meia-noite o sistema fecha a semana sozinho, define a campeã e te avisa. A planilha abre no Excel ou no Google Planilhas.</p></div></div>
+    <div class="alert" id="f-pending-close"></div>
+    <div class="card glow">
+      <h3>Semana atual <span class="dim" id="f-cur-label" style="text-transform:none;letter-spacing:0;font-size:13px"></span></h3>
+      <p class="muted" style="margin-top:0">Ainda em andamento. Os números mudam até domingo.</p>
+      <div class="row"><a class="btn btn-gold" id="f-cur-sheet" download>📄 Baixar planilha</a><a class="btn btn-ghost" id="f-cur-profiles" download>Perfis aprovados</a></div>
+    </div>
+    <div class="card mt">
+      <h3>Semanas fechadas</h3>
+      <p class="muted" style="margin-top:0">A planilha sempre sai com os números atualizados. Se você aprovar na segunda um perfil enviado no domingo, ele entra.</p>
+      <div id="f-list"></div>
+    </div>
   </section>
 
   <!-- PARTICIPANTES -->
@@ -108,6 +133,7 @@
           <h3 class="mt">Automático</h3>
           <div class="field"><label>Resumo do dia (20h)</label><select class="input" name="auto_summary"><option value="1">Ligado</option><option value="0">Desligado</option></select><div class="hint">Uma notificação pra você com a fila, quem está na frente e quem está atrás.</div></div>
           <div class="field"><label>Lembrete pra quem está atrasada (quinta, 19h)</label><select class="input" name="auto_reminder"><option value="1">Ligado</option><option value="0">Desligado</option></select><div class="hint">Quem tiver menos de 60% da meta recebe um aviso de quantos perfis faltam.</div></div>
+          <div class="field"><label>Fechamento da semana (domingo, meia-noite)</label><select class="input" name="auto_close"><option value="1">Ligado</option><option value="0">Desligado</option></select><div class="hint">Fecha a semana sozinho, define a campeã, avisa você e ela, e deixa a planilha pronta em Menu → Fechamento.</div></div>
           <div class="field"><label>Horário de silêncio (23h às 7h)</label><select class="input" name="quiet_hours"><option value="1">Ligado</option><option value="0">Desligado</option></select><div class="hint">De madrugada os avisos de "Avaliar perfil" ficam guardados e chegam juntos às 7h.</div></div>
           <button class="btn btn-gold">Salvar</button>
         </form>
@@ -134,8 +160,8 @@
   <div class="footer">SISTEMA DE METAS</div>
 </main>
 </div>
-<script src="/js/common.js?v=17"></script>
-<script src="/js/pwa.js?v=17"></script>
-<script src="/js/admin.js?v=17"></script>
+<script src="/js/common.js?v=18"></script>
+<script src="/js/pwa.js?v=18"></script>
+<script src="/js/admin.js?v=18"></script>
 </body>
 </html>

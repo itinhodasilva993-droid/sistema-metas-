@@ -592,3 +592,33 @@ img, svg, video, canvas { max-width: 100%; }
 
 .chip-btn { cursor: pointer; font: inherit; font-size: 14px; padding: 9px 14px; }
 .chip-btn:hover, .chip-btn:focus-visible { border-color: var(--gold); color: var(--text); }
+
+/* ---------- v18: painel simples (Fila + Menu) ---------- */
+.tabs-simple { justify-content: flex-start; }
+.tab-menu { margin-left: auto; border: 1px solid var(--line); border-radius: 999px; padding: 8px 16px; margin-top: 6px; margin-bottom: 6px; }
+.tab-menu.on { color: var(--gold-2); border-color: var(--line-strong); }
+.tab-menu .burger { font-size: 16px; line-height: 1; }
+.menu-sheet { position: fixed; inset: 0; z-index: 80; background: rgba(0,0,0,.45); backdrop-filter: blur(2px); }
+.menu-sheet[hidden] { display: none; }
+.menu-panel { position: absolute; top: 112px; right: 24px; width: 270px; background: #0d0d10; border: 1px solid var(--line-strong); border-radius: 18px; padding: 8px; box-shadow: 0 20px 60px rgba(0,0,0,.6); display: flex; flex-direction: column; }
+.menu-item { width: 100%; justify-content: flex-start; padding: 13px 14px; border-radius: 12px; font-size: 15px; }
+.menu-item i { font-style: normal; width: 22px; text-align: center; }
+.menu-item:hover { background: rgba(212,175,55,.08); }
+.menu-item.active { background: rgba(212,175,55,.12); }
+.menu-item.active::after { display: none; }
+@media (max-width: 640px) {
+  .menu-panel { top: auto; bottom: 0; left: 0; right: 0; width: auto; border-radius: 20px 20px 0 0; padding: 10px 10px calc(14px + env(safe-area-inset-bottom)); }
+  .menu-item { padding: 15px 14px; font-size: 16px; }
+}
+.q-more { margin-bottom: 14px; }
+.q-more summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 6px 0; list-style: none; }
+.q-more summary::-webkit-details-marker { display: none; }
+.q-more summary::before { content: '＋ '; color: var(--gold-2); }
+.q-more[open] summary::before { content: '－ '; }
+.q-more .toolbar { margin-top: 8px; }
+.close-row { display: flex; align-items: center; gap: 12px; padding: 14px 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.close-row:first-child { border-top: 0; }
+.close-row .info { flex: 1 1 220px; }
+.close-row .info b { display: block; }
+.close-row .info span { color: var(--muted); font-size: 13px; }
+.alert.gold { display: block; background: rgba(212,175,55,.08); border: 1px solid var(--line-strong); color: var(--text); }
