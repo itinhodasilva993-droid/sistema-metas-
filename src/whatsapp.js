@@ -237,8 +237,12 @@ async function handleInner(body) {
       m.chatId, (m.chatName || 'Grupo ' + m.chatId.replace(/[-@].*$/, '').slice(-6)).slice(0, 80), m.chatName ? 1 : 0, now, now);
     group = await D.get('SELECT * FROM wa_groups WHERE chat_id = ?', m.chatId);
   } else {
-    if (m.chatName && !group.custom_name && m.chatName !== group.name) await D.run('UPDATE wa_groups SET name = ?, last_seen_at = ? WHERE id = ?', m.chatName.slice(0, 80), now, group.id);
-    else await D.run('UPDATE wa_groups SET last_seen_at = ? WHERE id = ?', now, group.id);
+    if (m.chatName && !group.custom_name && m.chatName !== group.name) {
+      // o nome de verdade chegou: se for "Prospect", liga sozinho (se ainda estava com nome provisório "Grupo 123...")
+      const turnOn = !group.active && /^Grupo \w+$/.test(group.name) && isProspectGroup(m.chatName);
+      await D.run('UPDATE wa_groups SET name = ?, last_seen_at = ?' + (turnOn ? ', active = 1' : '') + ' WHERE id = ?', m.chatName.slice(0, 80), now, group.id);
+      group = await D.get('SELECT * FROM wa_groups WHERE id = ?', group.id);
+    } else await D.run('UPDATE wa_groups SET last_seen_at = ? WHERE id = ?', now, group.id);
   }
   if (!group.active) return { ignored: 'grupo desligado', group: group.name };
 
@@ -266,7 +270,7 @@ async function handleInner(body) {
   });
   if (notify.length) {
     // aviso no celular do ADM: título = nome do grupo, corpo = quem mandou + @ (respeita o horário de silêncio)
-    require('./jobs').adminNewProfiles(senderName, notify, { title: `${group.name} 📲`, url: '/admin#whatsapp' }).catch(() => {});
+    require('./jobs').adminNewProfiles(senderName, notify, { title: `${group.name} enviado 📩`, body: '', url: '/admin#whatsapp' }).catch(() => {});
   }
   return { saved, repeated, group: group.name };
 }
