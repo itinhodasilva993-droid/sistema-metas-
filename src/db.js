@@ -65,6 +65,9 @@ const SCHEMA = [
 const DEFAULT_SETTINGS = {
   weekly_goal: '140',
   site_name: 'Metas GR',
+  auto_summary: '1',
+  auto_reminder: '1',
+  quiet_hours: '1',
   message: 'Bem-vinda! Envie os perfis do Instagram e acompanhe sua meta da semana. Bora bater os 140! 🏆',
 };
 
@@ -166,6 +169,7 @@ async function getSettings() {
   s.weekly_goal = Math.max(1, parseInt(s.weekly_goal, 10) || 140);
   delete s.tiers_seeded;
   delete s.gr_renamed;
+  delete s.quiet_queue; delete s.last_summary; delete s.last_reminder;
   return s;
 }
 

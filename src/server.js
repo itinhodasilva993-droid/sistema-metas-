@@ -5,6 +5,7 @@ const express = require('express');
 const { D, ready, getSettings, setSetting } = require('./db');
 const U = require('./util');
 const Push = require('./push');
+const Jobs = require('./jobs');
 
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -372,16 +373,8 @@ app.post('/api/member/submissions', requireMember, async (req, res) => {
   res.json({ results, added: added.length });
   if (added.length) {
     const who = req.user.name || req.user.username;
-    // uma notificação separada para cada perfil enviado: título + nome da participante e @ do perfil
-    (async () => {
-      for (const a of added) {
-        await Push.notifyAdmins({
-          title: 'Avaliar perfil 📲',
-          body: `${who}\n@${a.handle}`,
-          url: '/admin#avaliacao', tag: `novo-perfil-${a.handle}`,
-        }).catch(() => {});
-      }
-    })();
+    // um aviso por perfil ("Avaliar perfil 📲" + nome e @); de madrugada fica guardado até as 7h
+    Jobs.adminNewProfiles(who, added.map((a) => a.handle)).catch(() => {});
   }
 });
 
@@ -583,6 +576,7 @@ app.put('/api/admin/settings', requireAdmin, async (req, res) => {
   }
   if (b.site_name !== undefined) await setSetting('site_name', String(b.site_name).trim().slice(0, 40) || 'Metas GR');
   if (b.message !== undefined) await setSetting('message', String(b.message).slice(0, 500));
+  for (const k of ['auto_summary', 'auto_reminder', 'quiet_hours']) if (b[k] !== undefined) await setSetting(k, b[k] === '1' || b[k] === true || b[k] === 'on' ? '1' : '0');
   res.json({ ok: true, settings: (await getSettings()) });
 });
 
@@ -645,6 +639,7 @@ if (require.main === module) {
   ready().then(async () => {
     console.log('  ✔ Banco de dados conectado.');
     if (await needsSetup()) console.log(`  Primeiro acesso: abra /setup para criar a conta ADM.\n`);
+    Jobs.start(weeklyRanking);
   }).catch((e) => { console.error('  ✖ Falha ao conectar no banco de dados:', e && e.message ? e.message : e); });
 }
 

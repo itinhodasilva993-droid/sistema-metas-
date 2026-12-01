@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/css/style.css?v=16">
+<link rel="stylesheet" href="/css/style.css?v=17">
 </head>
 <body data-app-bar data-push>
 <div class="app">
@@ -105,6 +105,10 @@
           <div class="field"><label>Perfis aprovados por semana</label><input class="input" type="number" min="1" max="10000" name="weekly_goal" required><div class="hint">Vale para todas, exceto quem tiver meta individual (em Participantes).</div></div>
           <div class="field"><label>Nome do site</label><input class="input" name="site_name" maxlength="40"></div>
           <div class="field"><label>Recado para as participantes</label><textarea class="input" name="message" maxlength="500" rows="4"></textarea></div>
+          <h3 class="mt">Automático</h3>
+          <div class="field"><label>Resumo do dia (20h)</label><select class="input" name="auto_summary"><option value="1">Ligado</option><option value="0">Desligado</option></select><div class="hint">Uma notificação pra você com a fila, quem está na frente e quem está atrás.</div></div>
+          <div class="field"><label>Lembrete pra quem está atrasada (quinta, 19h)</label><select class="input" name="auto_reminder"><option value="1">Ligado</option><option value="0">Desligado</option></select><div class="hint">Quem tiver menos de 60% da meta recebe um aviso de quantos perfis faltam.</div></div>
+          <div class="field"><label>Horário de silêncio (23h às 7h)</label><select class="input" name="quiet_hours"><option value="1">Ligado</option><option value="0">Desligado</option></select><div class="hint">De madrugada os avisos de "Avaliar perfil" ficam guardados e chegam juntos às 7h.</div></div>
           <button class="btn btn-gold">Salvar</button>
         </form>
       </div>
@@ -130,8 +134,8 @@
   <div class="footer">SISTEMA DE METAS</div>
 </main>
 </div>
-<script src="/js/common.js?v=16"></script>
-<script src="/js/pwa.js?v=16"></script>
-<script src="/js/admin.js?v=16"></script>
+<script src="/js/common.js?v=17"></script>
+<script src="/js/pwa.js?v=17"></script>
+<script src="/js/admin.js?v=17"></script>
 </body>
 </html>

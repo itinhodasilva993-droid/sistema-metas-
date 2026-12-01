@@ -589,3 +589,6 @@ img, svg, video, canvas { max-width: 100%; }
 @media (max-width: 640px) { .hl-spots { grid-template-columns: 1fr 1fr; gap: 10px; } .hl-spot { padding: 14px 8px; } .hl-name { font-size: 16px; }
   .hl-fame li { grid-template-columns: 1fr 1fr; } .hl-fame li > span:first-child { grid-column: 1 / -1; } }
 @media (prefers-reduced-motion: reduce) { .hl-icon, .hl-dot { animation: none; } }
+
+.chip-btn { cursor: pointer; font: inherit; font-size: 14px; padding: 9px 14px; }
+.chip-btn:hover, .chip-btn:focus-visible { border-color: var(--gold); color: var(--text); }

@@ -138,16 +138,20 @@
     } catch (e) { toast(e.message, 'err'); }
   }
 
+  const REASONS = ['Perfil privado', 'Perfil fake', 'Link errado', 'Poucos seguidores', 'Story não postado', 'Sem link no story', 'Perfil repetido'];
   function askNote() {
     return new Promise((resolve) => {
       let value = null;
       modal(`<h2>Recusar perfil</h2>
-        <div class="field"><label>Motivo (opcional, a participante verá)</label>
-        <input class="input" id="note" maxlength="300" placeholder="Ex.: perfil privado, perfil fake, poucos seguidores..."></div>
+        <div class="field"><label>Toque no motivo (a participante verá)</label>
+        <div class="chips reasons">${REASONS.map((r) => `<button type="button" class="chip chip-btn" data-reason="${r}">${r}</button>`).join('')}</div></div>
+        <div class="field"><label>Ou escreva outro motivo</label>
+        <input class="input" id="note" maxlength="300" placeholder="Opcional"></div>
         <div class="foot"><button class="btn btn-ghost" data-close>Cancelar</button><button class="btn btn-bad" data-ok>Recusar</button></div>`, {
         onOpen: (m, close) => {
           const go = () => { value = m.querySelector('#note').value; close(); };
           m.querySelector('[data-ok]').addEventListener('click', go);
+          m.querySelectorAll('[data-reason]').forEach((b) => b.addEventListener('click', () => { m.querySelector('#note').value = b.dataset.reason; go(); }));
           m.querySelector('#note').addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
         },
         onClose: () => resolve(value),
@@ -362,6 +366,7 @@
     f.elements.weekly_goal.value = d.settings.weekly_goal;
     f.elements.site_name.value = d.settings.site_name;
     f.elements.message.value = d.settings.message;
+    for (const k of ['auto_summary', 'auto_reminder', 'quiet_hours']) f.elements[k].value = String(d.settings[k]) === '0' ? '0' : '1';
     $('#access-link').textContent = accessUrl();
     const medals = ['🥈', '🥇', '💎', '👑', '🔥'];
     $('#tier-list').innerHTML = d.tiers.length ? d.tiers.map((t, i) => `<div class="tier hit"><div class="medal">${medals[i] || '★'}</div>
