@@ -18,16 +18,18 @@ function isQuiet(ms = Date.now()) {
 }
 
 // Chamado quando uma participante envia perfis. Envia na hora ou guarda para as 7h.
-async function adminNewProfiles(who, handles) {
+// opts.title / opts.url: usado pelo bot do WhatsApp (título = nome do grupo)
+async function adminNewProfiles(who, handles, opts = {}) {
   const s = await getSettings();
+  const items = handles.map((h) => ({ who, handle: typeof h === 'string' ? h : h.handle, note: (h && h.note) || '', title: opts.title || '', url: opts.url || '' }));
   if (on(s.quiet_hours) && isQuiet()) {
     let q = [];
     try { q = JSON.parse(s.quiet_queue || '[]'); } catch { q = []; }
-    for (const h of handles) q.push({ who, handle: h });
+    q.push(...items);
     await setSetting('quiet_queue', JSON.stringify(q.slice(-500)));
     return;
   }
-  await sendEach(handles.map((h) => ({ who, handle: h })));
+  await sendEach(items);
 }
 
 // Uma notificação para cada perfil, com um intervalo entre elas para o celular
@@ -38,7 +40,7 @@ function sendEach(items) {
   chain = chain.then(async () => {
     for (const [i, it] of items.entries()) {
       if (i) await new Promise((r) => setTimeout(r, GAP_MS));
-      await Push.notifyAdmins({ title: 'Avaliar perfil 📲', body: `${it.who}\n@${it.handle}`, url: '/admin#avaliacao', tag: `novo-perfil-${it.handle}-${Date.now()}` }).catch(() => {});
+      await Push.notifyAdmins({ title: it.title || 'Avaliar perfil 📲', body: `${it.who}\n@${it.handle}${it.note ? ' ' + it.note : ''}`, url: it.url || '/admin#avaliacao', tag: `novo-perfil-${it.handle}-${Date.now()}` }).catch(() => {});
     }
     await new Promise((r) => setTimeout(r, GAP_MS));
   }).catch(() => {});

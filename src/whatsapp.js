@@ -245,6 +245,7 @@ async function handleInner(body) {
   const msgId = m.messageId || 'h' + crypto.createHash('sha1').update(`${m.chatId}|${m.senderPhone}|${m.at}|${m.text}`).digest('hex');
   const senderName = (m.senderName || m.senderPhone || 'Sem nome').slice(0, 80);
   let saved = 0, repeated = 0;
+  const notify = [];
   await D.tx(async (t) => {
     for (const p of found) {
       const dupe = await t.get('SELECT 1 FROM wa_profiles WHERE message_id = ? AND handle = ?', msgId, p.handle);
@@ -260,8 +261,13 @@ async function handleInner(body) {
       await t.run(`INSERT INTO wa_profiles (group_id, handle, url, sender_name, sender_phone, message_id, created_at, repeated, repeat_note)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, group.id, p.handle, p.url, senderName, m.senderPhone || null, msgId, at, note ? 1 : 0, note);
       saved++; if (note) repeated++;
+      notify.push({ handle: p.handle, note: note ? '(repetido)' : '' });
     }
   });
+  if (notify.length) {
+    // aviso no celular do ADM: título = nome do grupo, corpo = quem mandou + @ (respeita o horário de silêncio)
+    require('./jobs').adminNewProfiles(senderName, notify, { title: `${group.name} 📲`, url: '/admin#whatsapp' }).catch(() => {});
+  }
   return { saved, repeated, group: group.name };
 }
 
