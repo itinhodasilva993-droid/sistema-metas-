@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/css/style.css?v=18">
+<link rel="stylesheet" href="/css/style.css?v=19">
 </head>
 <body data-app-bar data-push>
 <div class="app">
@@ -47,12 +47,13 @@
   <section class="view" id="view-dashboard">
     <div class="page-head"><div><h1 class="gold-text">Visão geral</h1><p>Semana <span id="d-week">—</span></p></div>
       <button class="btn btn-gold" data-go="avaliacao">Avaliar perfis</button></div>
-    <div class="grid g-4" id="d-stats"></div>
+    <div class="card team-goal" id="d-goal"></div>
+    <div class="grid g-4 mt stats-grid" id="d-stats"></div>
     <div class="card glow hl-card mt" id="d-hl"></div>
     <div class="grid g-main mt">
-      <div class="card"><h3>Progresso da equipe <span class="dim" id="d-hit" style="text-transform:none;letter-spacing:0;font-size:13px"></span></h3><ul class="rank-list" id="d-team"></ul></div>
+      <div class="card"><h3 class="wrap-h">Progresso da equipe <span class="h-note" id="d-hit"></span></h3><ul class="rank-list" id="d-team"></ul></div>
       <div class="grid" style="align-content:start">
-        <div class="card"><h3>Últimos 7 dias <span class="legend"><span><i style="background:rgba(212,175,55,.25)"></i>Enviados</span><span><i style="background:#d4af37"></i>Aprovados</span></span></h3><div class="bars" id="d-days"></div></div>
+        <div class="card"><h3 class="wrap-h">Últimos 7 dias <span class="legend"><span><i style="background:rgba(212,175,55,.25)"></i>Enviados</span><span><i style="background:#d4af37"></i>Aprovados</span></span></h3><div class="bars" id="d-days"></div></div>
         <div class="card"><h3>Envios recentes</h3><div id="d-recent"></div></div>
       </div>
     </div>
@@ -160,8 +161,8 @@
   <div class="footer">SISTEMA DE METAS</div>
 </main>
 </div>
-<script src="/js/common.js?v=18"></script>
-<script src="/js/pwa.js?v=18"></script>
-<script src="/js/admin.js?v=18"></script>
+<script src="/js/common.js?v=19"></script>
+<script src="/js/pwa.js?v=19"></script>
+<script src="/js/admin.js?v=19"></script>
 </body>
 </html>

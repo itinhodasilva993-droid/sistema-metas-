@@ -91,20 +91,33 @@
     $('#d-week').textContent = d.week.label;
     const t = d.weekTotals;
     const rate = t.approved + t.rejected ? Math.round((t.approved / (t.approved + t.rejected)) * 100) : 0;
+    const last = (d.lastWeekSoFar || {}).approved || 0;
+    const diff = t.approved - last;
+    const trend = !last && !t.approved ? '' : diff === 0 ? '<span class="trend eq">= igual à semana passada</span>'
+      : `<span class="trend ${diff > 0 ? 'up' : 'down'}">${diff > 0 ? '▲' : '▼'} ${Math.abs(diff)} ${diff > 0 ? 'a mais' : 'a menos'} que a semana passada</span>`;
+    const teamGoal = d.teamGoal || 0;
+    const teamPct = teamGoal ? Math.min(100, Math.round((t.approved / teamGoal) * 100)) : 0;
+    const timePct = Math.round((d.weekProgress || 0) * 100);
+    $('#d-goal').innerHTML = teamGoal ? `<div class="tg-top"><div><div class="tg-k">Meta da equipe na semana</div>
+      <div class="tg-v"><b class="gold-text">${t.approved}</b><span> de ${teamGoal} aprovados</span></div></div>
+      <div class="tg-pct gold-text">${teamPct}%</div></div>
+      <div class="tg-bar"><i style="width:${teamPct}%"></i><em style="left:${timePct}%" title="Hoje"></em></div>
+      <div class="tg-foot"><span>${trend}</span><span class="dim">A marquinha mostra onde a semana está hoje (${timePct}%)</span></div>`
+      : '<div class="tg-k">Meta da equipe na semana</div><div class="dim" style="margin-top:6px">Crie participantes para ver a meta da equipe.</div>';
     $('#d-stats').innerHTML = [
-      ['Aguardando avaliação', d.pendingTotal, 'perfis na fila', '⏳'],
-      ['Aprovados na semana', t.approved, `de ${t.sent} enviados`, '✔'],
-      ['Meta batida', `${d.hitCount}/${d.members}`, `meta padrão: ${d.goal} perfis`, '🏆'],
-      ['Taxa de aprovação', rate + '%', `${t.rejected} recusados`, '★'],
-    ].map(([k, v, s, i]) => `<div class="card stat"><div class="ico">${i}</div><div class="k">${k}</div><div class="v gold-text">${v}</div><div class="s">${s}</div></div>`).join('');
+      ['Aguardando', d.pendingTotal, 'perfis na fila', '⏳', 'avaliacao'],
+      ['Aprovados', t.approved, `de ${t.sent} enviados`, '✔', ''],
+      ['Meta batida', `${d.hitCount}/${d.members}`, `meta: ${d.goal} perfis`, '🏆', ''],
+      ['Aprovação', rate + '%', `${t.rejected} recusados`, '★', ''],
+    ].map(([k, v, s, i, go]) => `<div class="card stat${go ? ' clickable' : ''}"${go ? ` data-go="${go}"` : ''}><div class="ico">${i}</div><div class="k">${k}</div><div class="v gold-text">${v}</div><div class="s">${s}</div></div>`).join('');
     A.renderHighlights($('#d-hl'), d.highlights);
-    $('#d-hit').textContent = `${d.hitCount} de ${d.members} bateram a meta`;
+    $('#d-hit').textContent = `${d.hitCount} de ${d.members} bateram`;
     const team = $('#d-team');
     A.renderRanking(null, team, d.ranking, { details: true });
     if (!d.ranking.length) team.innerHTML = '<div class="empty"><div class="e">👥</div>Crie a primeira participante na aba <a href="#participantes" data-go="participantes">Participantes</a>.</div>';
     A.bars($('#d-days'), d.days, { total: 'sent', ok: 'approved' });
     $('#d-recent').innerHTML = d.recent.length ? `<div class="table-wrap"><table><tbody>${d.recent.map((r) => `<tr>
-      <td>${igLink(r.url, r.handle)}</td><td class="dim">${esc(r.user_name)}</td><td class="right">${statusPill(r.status)}</td></tr>`).join('')}</tbody></table></div>`
+      <td class="rc-main">${igLink(r.url, r.handle)}<span class="rc-who">${esc(r.user_name)}</span></td><td class="right rc-st">${statusPill(r.status)}</td></tr>`).join('')}</tbody></table></div>`
       : '<div class="empty">Nenhum envio ainda.</div>';
   }
 

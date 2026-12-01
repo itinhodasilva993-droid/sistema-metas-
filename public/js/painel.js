@@ -49,7 +49,7 @@
     $('#m-top').innerHTML = '';
     A.renderRanking(null, $('#m-top'), d.ranking.slice(0, 3).concat(d.ranking.slice(3).filter((r) => r.me)));
     A.bars($('#m-days'), d.days, { total: 'count' });
-    $('#m-history').innerHTML = d.history.map((h) => `<div class="tier ${h.hit ? 'hit' : ''}" style="padding:8px 0"><div class="medal" style="width:34px;height:34px;font-size:15px">${h.hit ? '🏆' : '·'}</div>
+    $('#m-history').innerHTML = d.history.map((h) => `<div class="tier ${h.hit ? 'hit' : ''}" style="padding:8px 0"><div class="medal" style="width:34px;height:34px;font-size:15px">${h.hit ? '🏆' : '✦'}</div>
       <div class="info"><b>${esc(h.label)}</b><span>${h.approved} aprovados</span></div></div>`).join('');
 
     A.renderHighlights($('#m-hl'), d.highlights, d.user.id);

@@ -429,6 +429,10 @@ app.get('/api/admin/dashboard', requireAdmin, async (req, res) => {
       COALESCE(SUM(status='approved'),0) AS approved, COALESCE(SUM(status='rejected'),0) AS rejected,
       COALESCE(SUM(status='pending'),0) AS pending, COUNT(*) AS sent
     FROM submissions WHERE created_at >= ? AND created_at < ?`, range.start, range.end);
+  // mesma altura da semana passada (para comparar: ▲ ou ▼)
+  const prev = U.weekRange(Date.now(), 1);
+  const lastSoFar = (await D.get(`SELECT COALESCE(SUM(status='approved'),0) AS approved, COUNT(*) AS sent
+    FROM submissions WHERE created_at >= ? AND created_at < ?`, prev.start, prev.start + (Date.now() - range.start))) || { approved: 0, sent: 0 };
   const days = [];
   for (let i = 6; i >= 0; i--) {
     const start = U.dayStart(Date.now(), i), end = U.dayStart(Date.now(), i - 1);
@@ -439,7 +443,9 @@ app.get('/api/admin/dashboard', requireAdmin, async (req, res) => {
     FROM submissions s JOIN users u ON u.id = s.user_id ORDER BY s.created_at DESC LIMIT 8`);
   res.json({
     week: { label: weekLabel(range) }, goal: settings.weekly_goal, pendingTotal: pending,
-    weekTotals: week, members: ranking.length, hitCount: ranking.filter((r) => r.hit).length,
+    weekTotals: week, lastWeekSoFar: lastSoFar, teamGoal: ranking.reduce((a, r) => a + (r.goal || 0), 0),
+    weekProgress: Math.min(1, (Date.now() - range.start) / (range.end - range.start)),
+    members: ranking.length, hitCount: ranking.filter((r) => r.hit).length,
     ranking, days, recent,
     highlights: await weeklyHighlights(),
   });
