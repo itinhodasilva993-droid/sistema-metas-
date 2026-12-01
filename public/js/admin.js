@@ -510,20 +510,31 @@
   // ---------------- MARGEM DAS INFLU ----------------
   const INF_M = [
     { k: 'followers', t: 'Seguidores', i: '👥' },
-    { k: 'story_views', t: 'Viram os stories', i: '👁' },
-    { k: 'profile_views', t: 'Visitas ao perfil', i: '🔎' },
-    { k: 'reach', t: 'Alcance', i: '📡' },
+    { k: 'following', t: 'Seguindo', i: '➕' },
+    { k: 'posts', t: 'Publicações', i: '🖼' },
+    { k: 'story_views', t: 'Viram os stories', i: '👁', opt: true },
+    { k: 'profile_views', t: 'Visitas ao perfil', i: '🔎', opt: true },
   ];
-  const infState = { data: null };
+  const infState = { data: null, page: 1 };
   const nf = new Intl.NumberFormat('pt-BR');
   const nfc = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
   const fmtN = (v) => (v == null ? '—' : v >= 100000 ? nfc.format(v) : nf.format(v));
   const fmtDay = (d) => { const [y, m, dd] = d.split('-'); return `${dd}/${m}${y !== String(new Date().getFullYear()) ? '/' + y.slice(2) : ''}`; };
-  function deltaPill(v, base) {
-    if (v == null) return '<span class="inf-d none">sem comparação</span>';
+  const shiftDayJs = (day, n) => { const [y, m, d] = day.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
+  const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
+  function deltaPill(v, base, unit = '') {
+    if (v == null) return '';
     const pct = base ? ` (${v >= 0 ? '+' : ''}${(Math.round((v / base) * 1000) / 10).toString().replace('.', ',')}%)` : '';
-    if (v === 0) return `<span class="inf-d eq">= igual${pct}</span>`;
-    return `<span class="inf-d ${v > 0 ? 'up' : 'down'}">${v > 0 ? '▲ +' : '▼ '}${nf.format(v)}${pct}</span>`;
+    if (v === 0) return `<span class="inf-d eq">= igual${unit}</span>`;
+    return `<span class="inf-d ${v > 0 ? 'up' : 'down'}">${v > 0 ? '▲ +' : '▼ '}${nf.format(v)}${unit}${pct}</span>`;
+  }
+  function postingChip(p, today) {
+    if (!p.lastPost) return '<span class="status repetido">Sem dado de post</span>';
+    const d = daysBetween(p.lastPost, today);
+    const when = d === 0 ? 'hoje' : d === 1 ? 'ontem' : `há ${d} dias`;
+    const cls = p.posting === 'active' ? 'aprovado' : p.posting === 'slow' ? 'novo' : 'reprovado';
+    const txt = p.posting === 'active' ? 'Postando' : p.posting === 'slow' ? 'Devagar' : 'Parado';
+    return `<span class="status ${cls}">${txt}</span> <span class="dim inf-when-s">último post ${when}</span>`;
   }
   function lineChart(series, key, { w = 320, h = 70, axes = false } = {}) {
     const pts = series.filter((p) => p[key] != null);
@@ -551,94 +562,84 @@
       ${ax}<path d="${area}" fill="url(#${gid})"/><path d="${line}" class="ln"/>${dots}</svg>`;
   }
   function wireInflu() {
-    $('#inf-new').addEventListener('click', () => editInflu(null));
+    $('#inf-new').addEventListener('click', addProfileModal);
+    const reload = () => { infState.page = 1; loadInflu(); };
+    $('#inf-q').addEventListener('input', A.debounce ? A.debounce(reload, 300) : reload);
+    ['#inf-who', '#inf-filter', '#inf-sort'].forEach((s) => $(s).addEventListener('change', reload));
   }
   async function loadInflu() {
+    const params = new URLSearchParams({ q: $('#inf-q').value, who: $('#inf-who').value, filter: $('#inf-filter').value, sort: $('#inf-sort').value, page: infState.page });
     let d;
-    try { d = await api('/api/admin/influ'); } catch (e) { toast(e.message, 'err'); return; }
+    try { d = await api('/api/admin/influ?' + params); } catch (e) { toast(e.message, 'err'); return; }
     infState.data = d;
     const t = d.totals;
     $('#inf-stats').innerHTML = [
-      ['Seguidores somados', fmtN(t.followers), t.followersDelta ? `${t.followersDelta > 0 ? '▲ +' : '▼ '}${nf.format(t.followersDelta)} na semana` : 'todas as influ ativas', '👥'],
-      ['Viram os stories', fmtN(t.storyViews), 'último lançamento de cada uma', '👁'],
-      ['Visitas ao perfil', fmtN(t.profileViews), 'último lançamento de cada uma', '🔎'],
-      ['Atualizadas hoje', `${t.updatedToday}/${t.influ}`, 'influ com números de hoje', '📅'],
+      ['Perfis aprovados', nf.format(t.profiles), 'entram aqui sozinhos', '✅'],
+      ['Com números', `${nf.format(t.withData)}`, t.followers ? `${fmtN(t.followers)} seguidores somados` : 'lance os números de cada perfil', '📊'],
+      ['Postando', nf.format(t.active), 'postaram nos últimos 7 dias', '🔥'],
+      ['Parados', nf.format(t.stopped), 'sem post há mais de 14 dias', '💤'],
     ].map(([k, v, s, i]) => `<div class="card stat"><div class="ico">${i}</div><div class="k">${k}</div><div class="v gold-text">${v}</div><div class="s">${s}</div></div>`).join('');
+    const sel = $('#inf-who'); const cur = sel.value;
+    sel.innerHTML = '<option value="">Todas as meninas</option>' + d.people.map((n) => `<option ${n === cur ? 'selected' : ''}>${esc(n)}</option>`).join('');
     const box = $('#inf-list');
     if (!d.items.length) {
-      box.innerHTML = '<div class="card empty" style="grid-column:1/-1"><div class="e">📈</div>Nenhuma influ ainda. Toque em <b>+ Nova influ</b> para começar.</div>';
-      return;
+      box.innerHTML = `<div class="empty"><div class="e">📈</div>${t.profiles ? 'Nenhum perfil com esse filtro.' : 'Assim que você aprovar perfis na Avaliação (ou em Prospects), eles aparecem aqui.'}</div>`;
+    } else {
+      box.innerHTML = d.items.map((p, idx) => {
+        const L = p.last || {}, P = p.prev || {};
+        const src = p.source === 'whatsapp' ? `WhatsApp · ${esc(p.group || '')}` : p.source === 'manual' ? 'Adicionado à mão' : 'Site';
+        return `<div class="inf-row" data-i="${idx}">
+          <div class="inf-r-main"><div class="inf-r-h">${igLink(p.url, p.handle)}</div>
+            <div class="inf-r-sub">${esc(p.who || '—')} · ${src}${p.last ? ` · números de ${fmtDay(p.last.day)}` : ''}</div>
+            <div class="inf-r-post">${postingChip(p, d.today)}</div></div>
+          <div class="inf-r-nums">
+            <div class="inf-r-n"><span class="v gold-text">${fmtN(L.followers)}</span><span class="k">seguidores</span>${deltaPill(p.delta.followers, P.followers)}</div>
+            <div class="inf-r-n"><span class="v">${fmtN(L.posts)}</span><span class="k">posts</span>${p.delta.posts ? `<span class="inf-d ${p.delta.posts > 0 ? 'up' : 'down'}">${p.delta.posts > 0 ? '+' : ''}${p.delta.posts} na semana</span>` : ''}</div>
+          </div>
+          <div class="inf-r-spark">${lineChart(p.series, 'followers', { w: 160, h: 46 })}</div>
+          <div class="inf-r-btns"><button class="btn btn-gold btn-sm" data-add>+ Números</button><button class="btn btn-ghost btn-sm" data-hist>Evolução</button></div>
+        </div>`;
+      }).join('');
+      box.querySelectorAll('.inf-row').forEach((el) => {
+        const p = d.items[Number(el.dataset.i)];
+        el.querySelector('[data-add]').addEventListener('click', () => statsModal(p));
+        el.querySelector('[data-hist]').addEventListener('click', () => histModal(p));
+      });
     }
-    box.innerHTML = d.items.map((i) => {
-      const L = i.last || {};
-      const P = i.prev || {};
-      const stale = i.last && i.last.day < shiftDayJs(d.today, -7);
-      return `<div class="card inf-card ${i.active ? '' : 'off'}" data-id="${i.id}">
-        <div class="inf-top"><div class="avatar">${esc(A.initials(i.name))}</div>
-          <div style="min-width:0;flex:1"><div class="inf-name">${esc(i.name)}${i.active ? '' : ' <span class="status repetido">pausada</span>'}</div>
-            <div class="inf-h">${igLink('https://www.instagram.com/' + i.handle + '/', i.handle)}</div></div>
-          <button class="btn btn-ghost btn-sm" data-edit title="Editar">✎</button></div>
-        <div class="inf-when ${stale ? 'stale' : ''}">${i.last ? `Atualizado em ${fmtDay(i.last.day)}${i.last.day === d.today ? ' (hoje)' : ''}${i.prev ? ` · comparando com ${fmtDay(i.prev.day)}` : ''}${stale ? ' · faz mais de 7 dias' : ''}` : 'Ainda sem números'}</div>
-        <div class="inf-big"><span class="gold-text">${fmtN(L.followers)}</span> <small>seguidores</small></div>
-        ${deltaPill(i.delta.followers, P.followers)}
-        <div class="inf-spark">${lineChart(i.series, 'followers')}</div>
-        <div class="inf-ms">${INF_M.slice(1).map((m) => `<div class="inf-m"><div class="k">${m.i} ${m.t}</div><div class="v">${fmtN(L[m.k])}</div>${i.delta[m.k] != null ? deltaPill(i.delta[m.k], P[m.k]) : ''}</div>`).join('')}</div>
-        <div class="row inf-btns"><button class="btn btn-gold btn-sm grow" data-add>+ Lançar números</button><button class="btn btn-ghost btn-sm grow" data-hist>Ver evolução</button></div>
-      </div>`;
-    }).join('');
-    box.querySelectorAll('.inf-card').forEach((el) => {
-      const inf = d.items.find((x) => x.id === Number(el.dataset.id));
-      el.querySelector('[data-edit]').addEventListener('click', () => editInflu(inf));
-      el.querySelector('[data-add]').addEventListener('click', () => statsModal(inf));
-      el.querySelector('[data-hist]').addEventListener('click', () => histModal(inf));
-    });
+    A.pager($('#inf-pager'), d.page, d.pages, (pg) => { infState.page = pg; loadInflu(); });
   }
-  function shiftDayJs(day, n) {
-    const [y, m, d] = day.split('-').map(Number);
-    return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
-  }
-  function editInflu(inf) {
-    modal(`<h2>${inf ? 'Editar influ' : 'Nova influ'}</h2><div class="alert err" data-err></div>
+  function addProfileModal() {
+    modal(`<h2>Adicionar perfil</h2><p class="muted" style="margin-top:-6px">Os perfis aprovados já entram sozinhos. Use isto só para um perfil de fora (ex.: uma influ da agência).</p><div class="alert err" data-err></div>
       <form data-f>
-        <div class="field"><label>Nome</label><input class="input" name="name" value="${esc(inf ? inf.name : '')}" required maxlength="60" placeholder="Ex.: Ana"></div>
-        <div class="field"><label>@ ou link do Instagram</label><input class="input" name="handle" value="${esc(inf ? '@' + inf.handle : '')}" required placeholder="@perfil" autocapitalize="off" autocorrect="off"></div>
-        <div class="field"><label>Observação (opcional)</label><input class="input" name="note" value="${esc(inf && inf.note ? inf.note : '')}" maxlength="200"></div>
-        ${inf ? `<div class="field"><label>Situação</label><select class="input" name="active"><option value="1" ${inf.active ? 'selected' : ''}>Ativa (entra nos totais)</option><option value="0" ${inf.active ? '' : 'selected'}>Pausada</option></select></div>` : ''}
-        <div class="foot" style="justify-content:space-between">${inf ? '<button type="button" class="btn btn-bad btn-sm" data-del>Apagar</button>' : '<span></span>'}
-          <div class="row"><button type="button" class="btn btn-ghost" data-close>Cancelar</button><button class="btn btn-gold">Salvar</button></div></div>
+        <div class="field"><label>@ ou link do Instagram</label><input class="input" name="handle" required placeholder="@perfil" autocapitalize="off" autocorrect="off"></div>
+        <div class="field"><label>Nome (opcional)</label><input class="input" name="name" maxlength="60"></div>
+        <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancelar</button><button class="btn btn-gold">Adicionar</button></div>
       </form>`, {
       onOpen: (m, close) => {
         const f = m.querySelector('[data-f]');
         f.addEventListener('submit', async (e) => {
           e.preventDefault();
-          const body = { name: f.elements.name.value, handle: f.elements.handle.value, note: f.elements.note.value };
-          if (inf) body.active = f.elements.active.value === '1';
-          try {
-            await api('/api/admin/influ' + (inf ? '/' + inf.id : ''), { method: inf ? 'PATCH' : 'POST', body });
-            close(); toast(inf ? 'Influ salva ✔' : 'Influ adicionada ✔ Agora lance os números.', 'ok'); loadInflu();
-          } catch (ex) { const er = m.querySelector('[data-err]'); er.textContent = ex.message; er.classList.add('show'); }
-        });
-        const del = m.querySelector('[data-del]');
-        if (del) del.addEventListener('click', async () => {
-          close();
-          if (!(await confirmBox(`Apagar ${inf.name} e todo o histórico de números dela?`, 'Apagar', true))) return;
-          try { await api('/api/admin/influ/' + inf.id, { method: 'DELETE' }); toast('Influ apagada', 'ok'); loadInflu(); } catch (ex) { toast(ex.message, 'err'); }
+          try { await api('/api/admin/influ', { method: 'POST', body: { handle: f.elements.handle.value, name: f.elements.name.value } }); close(); toast('Perfil adicionado ✔', 'ok'); loadInflu(); }
+          catch (ex) { const er = m.querySelector('[data-err]'); er.textContent = ex.message; er.classList.add('show'); }
         });
       },
     });
   }
-  function statsModal(inf, day) {
+  function statsModal(p, day) {
     const today = infState.data.today;
-    const pick = (d) => inf.series.find((s) => s.day === d);
+    const pick = (d) => p.series.find((s) => s.day === d);
     const ex = pick(day || today);
-    const L = inf.last || {};
-    modal(`<h2>Lançar números</h2><p class="muted" style="margin-top:-6px">${esc(inf.name)} · @${esc(inf.handle)}</p><div class="alert err" data-err></div>
+    const L = p.last || {};
+    const field = (m) => `<div class="field"><label>${m.i} ${m.t}</label><input class="input" name="${m.k}" inputmode="decimal" placeholder="${L[m.k] != null ? 'último: ' + nf.format(L[m.k]) : 'Ex.: 12500'}" value="${ex && ex[m.k] != null ? ex[m.k] : ''}"></div>`;
+    modal(`<h2>Lançar números</h2><p class="muted" style="margin-top:-6px">@${esc(p.handle)} · ${esc(p.who || '')}</p><div class="alert err" data-err></div>
       <form data-f>
         <div class="field"><label>Dia</label><input class="input" type="date" name="day" value="${day || today}" max="${today}" required></div>
         <div class="alert ok" data-ex style="${ex ? '' : 'display:none'}">Esse dia já tem números. Salvar vai substituir.</div>
-        <div class="grid g-2 inf-form">${INF_M.map((m) => `<div class="field"><label>${m.i} ${m.t}</label><input class="input" name="${m.k}" inputmode="decimal" placeholder="${L[m.k] != null ? 'último: ' + nf.format(L[m.k]) : 'Ex.: 12500'}" value="${ex && ex[m.k] != null ? ex[m.k] : ''}"></div>`).join('')}</div>
-        <div class="hint">Pode deixar em branco o que não tiver. Aceita 12500, 12.500 ou 12,5 mil.</div>
-        <div class="field mt"><label>Observação (opcional)</label><input class="input" name="note" maxlength="200" placeholder="Ex.: fez publi da marca X" value="${esc(ex && ex.note ? ex.note : '')}"></div>
+        <div class="grid g-2 inf-form">${INF_M.filter((m) => !m.opt).map(field).join('')}
+          <div class="field"><label>📅 Data do último post</label><input class="input" type="date" name="last_post" max="${today}" value="${ex && ex.last_post ? ex.last_post : ''}"></div></div>
+        <div class="hint">Abra o perfil no Instagram e copie os números do topo. Aceita 12500, 12.500 ou 12,5 mil.</div>
+        <details class="mt"><summary class="muted">Stories e visitas (só se a dona da conta te passar)</summary><div class="grid g-2 inf-form mt">${INF_M.filter((m) => m.opt).map(field).join('')}</div></details>
+        <div class="field mt"><label>Observação (opcional)</label><input class="input" name="note" maxlength="200" value="${esc(ex && ex.note ? ex.note : '')}"></div>
         <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancelar</button><button class="btn btn-gold">Salvar</button></div>
       </form>`, {
       onOpen: (m, close) => {
@@ -647,45 +648,47 @@
           const e2 = pick(f.elements.day.value);
           m.querySelector('[data-ex]').style.display = e2 ? '' : 'none';
           for (const x of INF_M) f.elements[x.k].value = e2 && e2[x.k] != null ? e2[x.k] : '';
+          f.elements.last_post.value = e2 && e2.last_post ? e2.last_post : '';
           f.elements.note.value = e2 && e2.note ? e2.note : '';
         });
         f.addEventListener('submit', async (e) => {
           e.preventDefault();
           try {
-            await api(`/api/admin/influ/${inf.id}/stats`, { method: 'POST', body: Object.fromEntries(new FormData(f)) });
+            await api('/api/admin/influ/stats/' + encodeURIComponent(p.handle), { method: 'POST', body: Object.fromEntries(new FormData(f)) });
             close(); toast('Números salvos ✔', 'ok'); loadInflu();
           } catch (ex2) { const er = m.querySelector('[data-err]'); er.textContent = ex2.message; er.classList.add('show'); }
         });
       },
     });
   }
-  function histModal(inf) {
+  function histModal(p) {
     let metric = 'followers';
-    const rows = inf.series.slice().reverse();
-    modal(`<h2>Evolução · ${esc(inf.name)}</h2><p class="muted" style="margin-top:-6px">@${esc(inf.handle)}</p>
-      <div class="seg inf-seg" data-seg>${INF_M.map((m) => `<button data-m="${m.k}" class="${m.k === metric ? 'active' : ''}">${m.t}</button>`).join('')}</div>
+    const rows = p.series.slice().reverse();
+    const shown = INF_M.filter((m) => !m.opt || p.series.some((s) => s[m.k] != null));
+    modal(`<h2>Evolução · @${esc(p.handle)}</h2><p class="muted" style="margin-top:-6px">${esc(p.who || '')}${p.lastPost ? ' · último post em ' + fmtDay(p.lastPost) : ''}</p>
+      <div class="seg inf-seg" data-seg>${shown.map((m) => `<button data-m="${m.k}" class="${m.k === metric ? 'active' : ''}">${m.t}</button>`).join('')}</div>
       <div class="inf-bigchart" data-chart></div>
       <div class="table-wrap" style="max-height:300px;overflow:auto"><table class="inf-table">
-        <thead><tr><th>Dia</th><th>Seguid.</th><th>Stories</th><th>Visitas</th><th>Alcance</th><th></th></tr></thead>
+        <thead><tr><th>Dia</th><th>Seguid.</th><th>Seguindo</th><th>Posts</th><th>Últ. post</th><th></th></tr></thead>
         <tbody>${rows.length ? rows.map((r, idx) => {
           const prev = rows[idx + 1];
           const df = prev && r.followers != null && prev.followers != null ? r.followers - prev.followers : null;
           return `<tr data-id="${r.id}" data-day="${r.day}"><td><b>${fmtDay(r.day)}</b>${r.note ? `<span class="rep-note">${esc(r.note)}</span>` : ''}</td>
             <td>${fmtN(r.followers)}${df ? `<span class="rep-note ${df > 0 ? 'up' : 'down'}">${df > 0 ? '+' : ''}${nf.format(df)}</span>` : ''}</td>
-            <td>${fmtN(r.story_views)}</td><td>${fmtN(r.profile_views)}</td><td>${fmtN(r.reach)}</td>
+            <td>${fmtN(r.following)}</td><td>${fmtN(r.posts)}</td><td>${r.last_post ? fmtDay(r.last_post) : '—'}</td>
             <td class="nowrap"><button class="btn btn-ghost btn-sm" data-ed title="Corrigir">✎</button> <button class="btn btn-bad btn-sm" data-rm title="Apagar">✕</button></td></tr>`;
         }).join('') : '<tr><td colspan="6"><div class="empty">Sem números ainda.</div></td></tr>'}</tbody></table></div>
       <div class="foot"><button type="button" class="btn btn-ghost" data-close>Fechar</button><button class="btn btn-gold" data-add>+ Lançar números</button></div>`, {
       onOpen: (m, close) => {
-        const draw = () => { const c = m.querySelector('[data-chart]'); c.innerHTML = lineChart(inf.series, metric, { w: Math.max(260, c.clientWidth || 640), h: c.clientHeight || 220, axes: true }); };
+        const draw = () => { const c = m.querySelector('[data-chart]'); c.innerHTML = lineChart(p.series, metric, { w: Math.max(260, c.clientWidth || 640), h: c.clientHeight || 220, axes: true }); };
         draw();
         m.querySelectorAll('[data-seg] button').forEach((b) => b.addEventListener('click', () => {
           metric = b.dataset.m;
           m.querySelectorAll('[data-seg] button').forEach((x) => x.classList.toggle('active', x === b));
           draw();
         }));
-        m.querySelector('[data-add]').addEventListener('click', () => { close(); statsModal(inf); });
-        m.querySelectorAll('[data-ed]').forEach((b) => b.addEventListener('click', () => { close(); statsModal(inf, b.closest('tr').dataset.day); }));
+        m.querySelector('[data-add]').addEventListener('click', () => { close(); statsModal(p); });
+        m.querySelectorAll('[data-ed]').forEach((b) => b.addEventListener('click', () => { close(); statsModal(p, b.closest('tr').dataset.day); }));
         m.querySelectorAll('[data-rm]').forEach((b) => b.addEventListener('click', async () => {
           const tr = b.closest('tr');
           close();

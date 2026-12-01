@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/css/style.css?v=30">
+<link rel="stylesheet" href="/css/style.css?v=31">
 </head>
 <body data-app-bar data-push>
 <div class="app">
@@ -123,13 +123,19 @@
 
   <!-- MARGEM DAS INFLU (só ADM) -->
   <section class="view" id="view-influ">
-    <div class="page-head"><div><h1 class="gold-text">Margem das influ</h1><p>Seguidores, quem vê os stories e quem visita o perfil. Lance os números e acompanhe a evolução.</p></div>
-      <button class="btn btn-gold" id="inf-new">+ Nova influ</button></div>
+    <div class="page-head"><div><h1 class="gold-text">Margem das influ</h1><p>Todos os perfis aprovados entram aqui sozinhos. Veja seguidores, crescimento e se o perfil está postando.</p></div>
+      <button class="btn btn-ghost" id="inf-new">+ Adicionar perfil</button></div>
     <div class="grid g-4 stats-grid" id="inf-stats"></div>
-    <div class="card mt inf-tip" id="inf-tip">
-      <b>Onde ver os números no Instagram:</b> no perfil da influ, toque em <b>Painel profissional</b> → <b>Insights</b> (últimos 7 dias). Stories: abra o story e arraste pra cima para ver quantas pessoas viram. Pode digitar <b>12500</b> ou <b>12,5 mil</b>.
+    <div class="card mt">
+      <div class="toolbar">
+        <input class="input" id="inf-q" placeholder="Buscar @perfil ou nome...">
+        <select class="input" id="inf-who" style="flex:0 1 200px"><option value="">Todas as meninas</option></select>
+        <select class="input" id="inf-filter" style="flex:0 1 200px"><option value="">Todos os perfis</option><option value="active">Postando (7 dias)</option><option value="stopped">Parados</option><option value="data">Com números</option><option value="nodata">Sem números ainda</option></select>
+        <select class="input" id="inf-sort" style="flex:0 1 200px"><option value="">Aprovados mais novos</option><option value="followers">Mais seguidores</option><option value="growth">Mais cresceram</option><option value="lastpost">Postaram por último</option></select>
+      </div>
+      <div class="inf-rows" id="inf-list"></div>
+      <div class="pager" id="inf-pager"></div>
     </div>
-    <div class="inf-grid mt" id="inf-list"></div>
   </section>
 
   <!-- CONFIG -->
@@ -172,8 +178,8 @@
   <div class="footer">SISTEMA DE METAS</div>
 </main>
 </div>
-<script src="/js/common.js?v=30"></script>
-<script src="/js/pwa.js?v=30"></script>
-<script src="/js/admin.js?v=30"></script>
+<script src="/js/common.js?v=31"></script>
+<script src="/js/pwa.js?v=31"></script>
+<script src="/js/admin.js?v=31"></script>
 </body>
 </html>

@@ -2,15 +2,18 @@
 /**
  * Margem das influ (só o ADM vê).
  *
- * Acompanha a evolução dos perfis das influenciadoras ao longo do tempo:
- * seguidores, visualizações dos stories, visitas ao perfil e alcance.
- * Os números são lançados à mão (são dados internos do Instagram que só a dona da conta vê).
- * Um lançamento por influ por dia: lançar de novo no mesmo dia substitui.
+ * Mostra sozinha todos os perfis APROVADOS que as meninas mandaram (site + grupos de WhatsApp)
+ * e acompanha a evolução de cada um ao longo do tempo: seguidores, seguindo, publicações e
+ * a data do último post (para saber se o perfil está postando).
+ *
+ * Os números ficam em profile_stats (um registro por perfil por dia). Hoje eles são lançados
+ * à mão; um provedor de dados externo pode preencher a mesma tabela depois.
  */
 const { D } = require('./db');
 const U = require('./util');
 
 const SCHEMA = [
+  // perfis extras que o ADM adiciona à mão (os aprovados entram sozinhos)
   `CREATE TABLE IF NOT EXISTS influencers (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
@@ -19,26 +22,43 @@ const SCHEMA = [
     active INTEGER NOT NULL DEFAULT 1,
     created_at INTEGER NOT NULL
   )`,
-  `CREATE TABLE IF NOT EXISTS influ_stats (
+  `CREATE TABLE IF NOT EXISTS profile_stats (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    influencer_id INTEGER NOT NULL REFERENCES influencers(id) ON DELETE CASCADE,
+    handle TEXT NOT NULL COLLATE NOCASE,
     day TEXT NOT NULL,
     followers INTEGER,
+    following INTEGER,
+    posts INTEGER,
+    last_post TEXT,
     story_views INTEGER,
     profile_views INTEGER,
-    reach INTEGER,
     note TEXT,
+    source TEXT NOT NULL DEFAULT 'manual',
     created_at INTEGER NOT NULL,
     created_by INTEGER REFERENCES users(id) ON DELETE SET NULL
   )`,
-  'CREATE UNIQUE INDEX IF NOT EXISTS ux_influ_stats_day ON influ_stats(influencer_id, day)',
+  'CREATE UNIQUE INDEX IF NOT EXISTS ux_profile_stats_day ON profile_stats(handle, day)',
 ];
-const METRICS = ['followers', 'story_views', 'profile_views', 'reach'];
+const NUMS = ['followers', 'following', 'posts', 'story_views', 'profile_views'];
+const PAGE = 30;
 
 let schemaReady = null;
 function ensureSchema() {
   if (!schemaReady) {
-    schemaReady = (async () => { for (const s of SCHEMA) await D.run(s); })();
+    schemaReady = (async () => {
+      for (const s of SCHEMA) await D.run(s);
+      // uma vez só: traz os números lançados na primeira versão da aba (v30)
+      const done = await D.get("SELECT value FROM settings WHERE key = 'influ_v31'");
+      if (!done) {
+        const old = await D.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'influ_stats'");
+        if (old) {
+          await D.run(`INSERT OR IGNORE INTO profile_stats (handle, day, followers, story_views, profile_views, note, source, created_at, created_by)
+            SELECT i.handle, s.day, s.followers, s.story_views, s.profile_views, s.note, 'manual', s.created_at, s.created_by
+            FROM influ_stats s JOIN influencers i ON i.id = s.influencer_id`);
+        }
+        await D.run("INSERT OR IGNORE INTO settings (key, value) VALUES ('influ_v31', '1')");
+      }
+    })();
     schemaReady.catch(() => { schemaReady = null; });
   }
   return schemaReady;
@@ -67,7 +87,7 @@ function num(v) {
   if (!s) return null;
   let mult = 1;
   if (/(mil|k)$/.test(s)) { mult = 1000; s = s.replace(/(mil|k)$/, ''); }
-  else if (/(mi|m|milhões|milhão|mm)$/.test(s)) { mult = 1000000; s = s.replace(/(mi|m|milhões|milhão|mm)$/, ''); }
+  else if (/(milhões|milhão|mi|mm|m)$/.test(s)) { mult = 1000000; s = s.replace(/(milhões|milhão|mi|mm|m)$/, ''); }
   if (mult > 1) s = s.replace(',', '.');
   else s = s.replace(/[.,]/g, '');
   const n = Number(s);
@@ -75,109 +95,135 @@ function num(v) {
   return Math.round(n * mult);
 }
 
-async function overview() {
-  await ensureSchema();
-  const list = await D.all('SELECT * FROM influencers ORDER BY active DESC, name COLLATE NOCASE');
-  const since = shiftDay(today(), -400);
-  const rows = await D.all('SELECT * FROM influ_stats WHERE day >= ? ORDER BY day', since);
-  const byInf = new Map();
-  for (const r of rows) {
-    if (!byInf.has(r.influencer_id)) byInf.set(r.influencer_id, []);
-    byInf.get(r.influencer_id).push(r);
+// Todos os perfis aprovados (site + WhatsApp) + os adicionados à mão, sem repetir o @
+async function allProfiles() {
+  const map = new Map();
+  const add = (p) => { const k = p.handle.toLowerCase(); if (!map.has(k)) map.set(k, p); };
+  const site = await D.all(`SELECT s.handle, s.url, COALESCE(s.reviewed_at, s.created_at) AS at, u.name AS who
+    FROM submissions s JOIN users u ON u.id = s.user_id WHERE s.status = 'approved'`);
+  for (const r of site) add({ handle: r.handle, url: r.url, who: r.who, source: 'site', at: r.at });
+  try {
+    const wa = await D.all(`SELECT w.handle, w.url, COALESCE(w.reviewed_at, w.created_at) AS at, w.sender_name, w.sender_phone, g.name AS group_name
+      FROM wa_profiles w JOIN wa_groups g ON g.id = w.group_id WHERE w.status = 'aprovado' AND w.repeated = 0`);
+    for (const r of wa) add({ handle: r.handle, url: r.url, who: r.sender_name || r.sender_phone || r.group_name, group: r.group_name, source: 'whatsapp', at: r.at });
+  } catch { /* bot do WhatsApp ainda sem tabelas */ }
+  for (const r of await D.all('SELECT * FROM influencers WHERE active = 1')) {
+    add({ handle: r.handle, url: `https://www.instagram.com/${r.handle}/`, who: r.name, source: 'manual', at: r.created_at, manualId: r.id });
   }
-  const items = list.map((i) => {
-    const series = byInf.get(i.id) || [];
-    const last = series[series.length - 1] || null;
-    let prev = null;
-    if (last) {
-      const ref = shiftDay(last.day, -7);
-      // lançamento mais recente com 7+ dias antes do último; se não tiver, o mais antigo antes dele
-      for (let k = series.length - 2; k >= 0; k--) { if (series[k].day <= ref) { prev = series[k]; break; } }
-      if (!prev && series.length > 1) prev = series[0];
-    }
-    const delta = {};
-    for (const m of METRICS) delta[m] = last && prev && last[m] != null && prev[m] != null ? last[m] - prev[m] : null;
-    return { ...i, last, prev, delta, series: series.map((s) => ({ id: s.id, day: s.day, followers: s.followers, story_views: s.story_views, profile_views: s.profile_views, reach: s.reach, note: s.note })) };
-  });
-  const act = items.filter((i) => i.active);
-  const sum = (f) => act.reduce((a, i) => a + (f(i) || 0), 0);
-  const totals = {
-    influ: act.length,
-    followers: sum((i) => i.last && i.last.followers),
-    followersDelta: sum((i) => i.delta.followers),
-    storyViews: sum((i) => i.last && i.last.story_views),
-    profileViews: sum((i) => i.last && i.last.profile_views),
-    updatedToday: act.filter((i) => i.last && i.last.day === today()).length,
-  };
-  return { today: today(), items, totals };
+  return [...map.values()];
 }
 
-async function createInflu(b) {
+function summarize(series, day0) {
+  const last = series[series.length - 1] || null;
+  let prev = null;
+  if (last) {
+    const ref = shiftDay(last.day, -7);
+    for (let k = series.length - 2; k >= 0; k--) { if (series[k].day <= ref) { prev = series[k]; break; } }
+    if (!prev && series.length > 1) prev = series[0];
+  }
+  const delta = {};
+  for (const m of NUMS) delta[m] = last && prev && last[m] != null && prev[m] != null ? last[m] - prev[m] : null;
+  // último post conhecido (o mais recente entre os lançamentos)
+  let lastPost = null;
+  for (const s of series) if (s.last_post && (!lastPost || s.last_post > lastPost)) lastPost = s.last_post;
+  let posting = 'unknown';
+  if (lastPost) posting = lastPost >= shiftDay(day0, -7) ? 'active' : lastPost >= shiftDay(day0, -14) ? 'slow' : 'stopped';
+  return { last, prev, delta, lastPost, posting };
+}
+
+async function overview(q = {}) {
   await ensureSchema();
-  const name = String((b && b.name) || '').trim().slice(0, 60);
+  const day0 = today();
+  const profiles = await allProfiles();
+  const rows = await D.all('SELECT * FROM profile_stats WHERE day >= ? ORDER BY day', shiftDay(day0, -400));
+  const byH = new Map();
+  for (const r of rows) {
+    const k = r.handle.toLowerCase();
+    if (!byH.has(k)) byH.set(k, []);
+    byH.get(k).push(r);
+  }
+  for (const p of profiles) Object.assign(p, summarize(byH.get(p.handle.toLowerCase()) || [], day0));
+
+  const totals = {
+    profiles: profiles.length,
+    withData: profiles.filter((p) => p.last).length,
+    active: profiles.filter((p) => p.posting === 'active').length,
+    stopped: profiles.filter((p) => p.posting === 'stopped').length,
+    followers: profiles.reduce((a, p) => a + ((p.last && p.last.followers) || 0), 0),
+  };
+  const people = [...new Set(profiles.map((p) => p.who).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+
+  let list = profiles;
+  const term = String(q.q || '').trim().toLowerCase().replace(/^@/, '');
+  if (term) list = list.filter((p) => p.handle.toLowerCase().includes(term) || String(p.who || '').toLowerCase().includes(term));
+  if (q.who) list = list.filter((p) => p.who === q.who);
+  if (q.filter === 'nodata') list = list.filter((p) => !p.last);
+  else if (q.filter === 'active') list = list.filter((p) => p.posting === 'active');
+  else if (q.filter === 'stopped') list = list.filter((p) => p.posting === 'stopped' || p.posting === 'slow');
+  else if (q.filter === 'data') list = list.filter((p) => p.last);
+  const F = (p) => (p.last && p.last.followers != null ? p.last.followers : -1);
+  if (q.sort === 'followers') list.sort((a, b) => F(b) - F(a));
+  else if (q.sort === 'growth') list.sort((a, b) => (b.delta.followers ?? -Infinity) - (a.delta.followers ?? -Infinity));
+  else if (q.sort === 'lastpost') list.sort((a, b) => String(b.lastPost || '').localeCompare(String(a.lastPost || '')));
+  else list.sort((a, b) => b.at - a.at);
+
+  const pages = Math.max(1, Math.ceil(list.length / PAGE));
+  const page = Math.min(pages, Math.max(1, parseInt(q.page, 10) || 1));
+  const items = list.slice((page - 1) * PAGE, page * PAGE).map((p) => ({
+    ...p,
+    series: (byH.get(p.handle.toLowerCase()) || []).map((s) => ({ id: s.id, day: s.day, followers: s.followers, following: s.following, posts: s.posts, last_post: s.last_post, story_views: s.story_views, profile_views: s.profile_views, note: s.note })),
+  }));
+  return { today: day0, totals, people, items, total: list.length, page, pages };
+}
+
+async function addProfile(b) {
+  await ensureSchema();
   const ig = U.parseInstagram(b && b.handle);
   if (ig.error) return { error: ig.error };
-  if (!name) return { error: 'Coloque o nome da influ.' };
+  const name = String((b && b.name) || '').trim().slice(0, 60) || ig.handle;
   const ex = await D.get('SELECT id FROM influencers WHERE handle = ?', ig.handle);
-  if (ex) return { error: `@${ig.handle} já está na lista.` };
-  const r = await D.run('INSERT INTO influencers (name, handle, note, active, created_at) VALUES (?, ?, ?, 1, ?)', name, ig.handle, String(b.note || '').trim().slice(0, 200) || null, Date.now());
-  return { ok: true, id: r.lastInsertRowid };
+  if (ex) await D.run('UPDATE influencers SET active = 1, name = ? WHERE id = ?', name, ex.id);
+  else await D.run('INSERT INTO influencers (name, handle, active, created_at) VALUES (?, ?, 1, ?)', name, ig.handle, Date.now());
+  return { ok: true, handle: ig.handle };
 }
 
-async function updateInflu(id, b) {
+async function removeManual(handle) {
   await ensureSchema();
-  const cur = await D.get('SELECT * FROM influencers WHERE id = ?', id);
-  if (!cur) return { error: 'Influ não encontrada.', code: 404 };
-  let handle = cur.handle;
-  if (b.handle !== undefined) {
-    const ig = U.parseInstagram(b.handle);
-    if (ig.error) return { error: ig.error };
-    handle = ig.handle;
-    const ex = await D.get('SELECT id FROM influencers WHERE handle = ? AND id <> ?', handle, id);
-    if (ex) return { error: `@${handle} já está na lista.` };
-  }
-  const name = b.name !== undefined ? String(b.name).trim().slice(0, 60) : cur.name;
-  if (!name) return { error: 'Coloque o nome da influ.' };
-  const note = b.note !== undefined ? (String(b.note).trim().slice(0, 200) || null) : cur.note;
-  const active = b.active !== undefined ? (b.active ? 1 : 0) : cur.active;
-  await D.run('UPDATE influencers SET name = ?, handle = ?, note = ?, active = ? WHERE id = ?', name, handle, note, active, id);
+  await D.run('DELETE FROM influencers WHERE handle = ?', String(handle || ''));
   return { ok: true };
 }
 
-async function deleteInflu(id) {
+async function saveStats(rawHandle, b, userId) {
   await ensureSchema();
-  await D.run('DELETE FROM influ_stats WHERE influencer_id = ?', id);
-  await D.run('DELETE FROM influencers WHERE id = ?', id);
-  return { ok: true };
-}
-
-async function saveStats(id, b, userId) {
-  await ensureSchema();
-  const inf = await D.get('SELECT id FROM influencers WHERE id = ?', id);
-  if (!inf) return { error: 'Influ não encontrada.', code: 404 };
+  const ig = U.parseInstagram(rawHandle);
+  if (ig.error) return { error: ig.error };
   const day = b.day ? String(b.day) : today();
   if (!validDay(day)) return { error: 'Data inválida.' };
   if (day > today()) return { error: 'Não dá pra lançar números de um dia que ainda não chegou.' };
   const vals = {};
-  for (const m of METRICS) {
+  for (const m of NUMS) {
     const n = num(b[m]);
     if (Number.isNaN(n)) return { error: 'Use só números (ex.: 12500 ou 12,5 mil).' };
     vals[m] = n;
   }
-  if (METRICS.every((m) => vals[m] == null)) return { error: 'Preencha pelo menos um número.' };
+  let lastPost = b.last_post ? String(b.last_post) : null;
+  if (lastPost && !validDay(lastPost)) return { error: 'Data do último post inválida.' };
+  if (lastPost && lastPost > day) return { error: 'O último post não pode ser depois do dia do lançamento.' };
+  if (NUMS.every((m) => vals[m] == null) && !lastPost) return { error: 'Preencha pelo menos um número.' };
   const note = String(b.note || '').trim().slice(0, 200) || null;
-  await D.run(`INSERT INTO influ_stats (influencer_id, day, followers, story_views, profile_views, reach, note, created_at, created_by)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(influencer_id, day) DO UPDATE SET followers = excluded.followers, story_views = excluded.story_views,
-      profile_views = excluded.profile_views, reach = excluded.reach, note = excluded.note, created_at = excluded.created_at, created_by = excluded.created_by`,
-  id, day, vals.followers, vals.story_views, vals.profile_views, vals.reach, note, Date.now(), userId || null);
+  await D.run(`INSERT INTO profile_stats (handle, day, followers, following, posts, last_post, story_views, profile_views, note, source, created_at, created_by)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual', ?, ?)
+    ON CONFLICT(handle, day) DO UPDATE SET followers = excluded.followers, following = excluded.following, posts = excluded.posts,
+      last_post = excluded.last_post, story_views = excluded.story_views, profile_views = excluded.profile_views, note = excluded.note,
+      source = excluded.source, created_at = excluded.created_at, created_by = excluded.created_by`,
+  ig.handle, day, vals.followers, vals.following, vals.posts, lastPost, vals.story_views, vals.profile_views, note, Date.now(), userId || null);
   return { ok: true };
 }
 
 async function deleteStats(id) {
   await ensureSchema();
-  await D.run('DELETE FROM influ_stats WHERE id = ?', id);
+  await D.run('DELETE FROM profile_stats WHERE id = ?', id);
   return { ok: true };
 }
 
-module.exports = { overview, createInflu, updateInflu, deleteInflu, saveStats, deleteStats, num };
+module.exports = { overview, addProfile, removeManual, saveStats, deleteStats, num };
