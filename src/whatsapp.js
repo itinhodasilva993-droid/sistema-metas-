@@ -47,7 +47,17 @@ const SCHEMA = [
 let schemaReady = null;
 function ensureSchema() {
   if (!schemaReady) {
-    schemaReady = (async () => { for (const s of SCHEMA) await D.run(s); })();
+    schemaReady = (async () => {
+      for (const s of SCHEMA) await D.run(s);
+      // uma vez só: desliga grupos de relatório que já tinham ligado sozinhos
+      const done = await D.get("SELECT value FROM settings WHERE key = 'wa_report_off'");
+      if (!done) {
+        for (const g of await D.all('SELECT id, name FROM wa_groups WHERE active = 1')) {
+          if (isReportGroup(g.name)) await D.run('UPDATE wa_groups SET active = 0 WHERE id = ?', g.id);
+        }
+        await D.run("INSERT OR IGNORE INTO settings (key, value) VALUES ('wa_report_off', '1')");
+      }
+    })();
     schemaReady.catch(() => { schemaReady = null; });
   }
   return schemaReady;
@@ -194,8 +204,11 @@ function normalize(body) {
 }
 
 // "Prospect da Larissa", "PROSPECT DA VITÓRIA", "prospect da vitória"... (sem diferença de maiúscula ou acento)
+const plain = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+// grupos de relatório (ex.: "Relatório Prospect") nunca ligam sozinhos
+const isReportGroup = (name) => /relatorio/.test(plain(name));
 function isProspectGroup(name) {
-  return /\bprospec?t/.test(String(name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase());
+  return /\bprospec?t/.test(plain(name)) && !isReportGroup(name);
 }
 
 let lastHitSaved = 0;
