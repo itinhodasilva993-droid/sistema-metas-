@@ -103,9 +103,12 @@ function parseInstagram(input) {
     try { u = new URL(s); } catch { return { error: 'Link inválido.' }; }
     if (!/(^|\.)instagram\.com$|(^|\.)instagr\.am$/i.test(u.hostname)) return { error: 'O link precisa ser do Instagram.' };
     const seg = u.pathname.split('/').filter(Boolean);
+    // instagram.com/_u/usuario (link de app) e instagram.com/stories/usuario/... apontam para o perfil
+    if (seg.length > 1 && ['_u', 'stories'].includes(seg[0].toLowerCase())) seg.shift();
     if (!seg.length) return { error: 'Link sem nome de perfil.' };
     if (RESERVED.has(seg[0].toLowerCase())) return { error: 'Envie o link do PERFIL (não de post, reels ou stories).' };
-    handle = seg[0];
+    try { handle = decodeURIComponent(seg[0]); } catch { return { error: 'Link inválido.' }; }
+    handle = handle.replace(/^@/, '');
   } else {
     handle = s.replace(/^@/, '');
   }

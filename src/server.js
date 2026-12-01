@@ -317,10 +317,13 @@ app.post('/api/member/submissions', requireMember, async (req, res) => {
       if (p.error) { results.push({ input: line, ok: false, error: p.error }); continue; }
       if (seen.has(p.handle)) { results.push({ input: line, ok: false, error: 'Repetido nesta lista.' }); continue; }
       seen.add(p.handle);
-      const existing = await t.get('SELECT user_id FROM submissions WHERE handle = ?', p.handle);
+      const existing = await t.get('SELECT user_id, status FROM submissions WHERE handle = ?', p.handle);
       if (existing) {
-        results.push({ input: line, handle: p.handle, ok: false,
-          error: existing.user_id === req.user.id ? 'Você já enviou este perfil.' : 'Este perfil já foi enviado por outra participante.' });
+        const st = { approved: 'já foi aprovado', rejected: 'já foi reprovado', pending: 'está aguardando avaliação' }[existing.status] || 'já está no sistema';
+        results.push({ input: line, handle: p.handle, ok: false, duplicate: true,
+          error: existing.user_id === req.user.id
+            ? `Perfil duplicado: você já enviou este perfil antes (${st}).`
+            : `Perfil duplicado: já foi enviado por outra participante (${st}). Não conta para a meta.` });
         continue;
       }
       await t.run('INSERT INTO submissions (user_id, url, handle, status, created_at) VALUES (?, ?, ?, ?, ?)', req.user.id, p.url, p.handle, 'pending', Date.now());
