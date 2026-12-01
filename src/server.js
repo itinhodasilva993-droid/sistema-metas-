@@ -145,6 +145,43 @@ function weekLabel(range) {
   return `${f.format(range.start)} a ${f.format(range.end - 1)}`;
 }
 
+// ---------------- Destaque semanal ----------------
+// Campeã = quem mais teve perfis aprovados na semana (empate: quem chegou nesse número primeiro).
+// Bateu a meta primeiro = quem enviou antes o perfil aprovado que completou a própria meta.
+// Tudo é calculado dos envios, então aprovações feitas depois (na segunda) também entram.
+const HIGHLIGHT_WEEKS = 8;
+async function weeklyHighlights() {
+  const settings = await getSettings();
+  const ranges = [];
+  for (let i = 0; i <= HIGHLIGHT_WEEKS; i++) ranges.push(U.weekRange(Date.now(), i));
+  const rows = await D.all(`SELECT s.user_id, s.created_at, u.name, u.weekly_goal
+    FROM submissions s JOIN users u ON u.id = s.user_id
+    WHERE s.status = 'approved' AND u.role = 'member' AND s.created_at >= ? AND s.created_at < ?
+    ORDER BY s.created_at ASC, s.id ASC`, ranges[HIGHLIGHT_WEEKS].start, ranges[0].end);
+  const weeks = ranges.map((r) => ({ range: r, people: new Map() }));
+  for (const row of rows) {
+    const w = weeks.find((x) => row.created_at >= x.range.start && row.created_at < x.range.end);
+    if (!w) continue;
+    let p = w.people.get(row.user_id);
+    if (!p) { p = { id: row.user_id, name: row.name, goal: row.weekly_goal || settings.weekly_goal, times: [] }; w.people.set(row.user_id, p); }
+    p.times.push(row.created_at);
+  }
+  const out = weeks.map((w, i) => {
+    const people = [...w.people.values()];
+    let champion = null, first = null;
+    for (const p of people) {
+      const n = p.times.length, at = p.times[n - 1];
+      if (!champion || n > champion.approved || (n === champion.approved && at < champion.at)) champion = { id: p.id, name: p.name, approved: n, at };
+      if (n >= p.goal) {
+        const hitAt = p.times[p.goal - 1];
+        if (!first || hitAt < first.at) first = { id: p.id, name: p.name, goal: p.goal, at: hitAt };
+      }
+    }
+    return { weeksBack: i, label: weekLabel(w.range), start: w.range.start, champion, first, hitCount: people.filter((p) => p.times.length >= p.goal).length };
+  });
+  return { current: out[0], last: out[1], history: out.slice(1).filter((w) => w.champion) };
+}
+
 // ---------------- Rotas: estado / setup / login ----------------
 app.get('/api/state', async (req, res) => {
   const s = (await getSettings());
@@ -289,6 +326,7 @@ app.get('/api/member/overview', requireMember, async (req, res) => {
     tiers, message: settings.message, siteName: settings.site_name,
     ranking: ranking.map((r) => ({ id: r.id, name: r.name, approved: r.approved, goal: r.goal, position: r.position, percent: r.percent, hit: r.hit, me: r.id === req.user.id })),
     history, days, totalApproved: total,
+    highlights: await weeklyHighlights(),
   });
 });
 
@@ -409,6 +447,7 @@ app.get('/api/admin/dashboard', requireAdmin, async (req, res) => {
     week: { label: weekLabel(range) }, goal: settings.weekly_goal, pendingTotal: pending,
     weekTotals: week, members: ranking.length, hitCount: ranking.filter((r) => r.hit).length,
     ranking, days, recent,
+    highlights: await weeklyHighlights(),
   });
 });
 

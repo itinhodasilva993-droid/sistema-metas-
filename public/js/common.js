@@ -284,6 +284,29 @@
   }
 
 
+  // ---------- Destaque semanal ----------
+  const hlWhen = (ms) => new Intl.DateTimeFormat('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(ms);
+  function renderHighlights(el, h, meId = null) {
+    if (!el || !h) return;
+    const you = (p) => (p && meId && p.id === meId ? ' <span class="hl-you">Você!</span>' : '');
+    const last = h.last, cur = h.current;
+    const spot = (icon, title, p, line) => `<div class="hl-spot ${p ? '' : 'empty'}">
+      <div class="hl-icon">${icon}</div><div class="hl-title">${title}</div>
+      ${p ? `<div class="avatar hl-av">${esc(initials(p.name))}</div><b class="hl-name">${esc(p.name)}${you(p)}</b><div class="hl-line">${line}</div>`
+        : `<div class="hl-line">${line}</div>`}</div>`;
+    const lastHtml = `<div class="hl-spots">
+      ${spot('👑', 'Campeã da semana', last.champion, last.champion ? `<b class="gold-text">${last.champion.approved}</b> perfis aprovados` : 'Ninguém teve aprovado na semana passada.')}
+      ${spot('⚡', 'Bateu a meta primeiro', last.first, last.first ? `Completou os ${last.first.goal} · ${esc(hlWhen(last.first.at))}` : 'Ninguém bateu a meta na semana passada.')}
+    </div>`;
+    const live = `<div class="hl-live"><span class="hl-dot"></span><b>Esta semana:</b>
+      <span>👑 ${cur.champion ? `liderando agora <b>${esc(cur.champion.name)}</b>${you(cur.champion)} com ${cur.champion.approved}` : 'ninguém na frente ainda'}</span>
+      <span>⚡ ${cur.first ? `primeira a bater a meta: <b>${esc(cur.first.name)}</b>${you(cur.first)}` : 'ninguém bateu a meta ainda, pode ser você!'}</span></div>`;
+    const fame = h.history.length ? `<details class="hl-fame"><summary>🏛 Hall da fama (últimas semanas)</summary><ul>
+      ${h.history.map((w) => `<li><span class="dim">${esc(w.label)}</span><span>👑 <b>${esc(w.champion.name)}</b> · ${w.champion.approved}</span>
+        <span>⚡ ${w.first ? esc(w.first.name) : '<span class="dim">ninguém</span>'}</span></li>`).join('')}</ul></details>` : '';
+    el.innerHTML = `<h3>👑 Destaque semanal <span class="dim hl-week">Semana passada · ${esc(last.label)}</span></h3>${lastHtml}${live}${fame}`;
+  }
+
   // ---------- Ranking (pódio + lista) ----------
   function renderRanking(podiumEl, listEl, ranking, { details = false } = {}) {
     if (!ranking.length) {
@@ -347,7 +370,7 @@
 
   const debounce = (fn, ms = 300) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
-  window.App = { api, esc, eagleSVG, mountEagles, sparkles, celebrate, toast, modal, confirmBox, copy, fmtDate, initials, statusPill, igLink, ring, countUp, setupTabs, logout, passwordModal, STATUS, renderRanking, bars, pager, initShell, debounce };
+  window.App = { api, esc, eagleSVG, mountEagles, sparkles, celebrate, toast, modal, confirmBox, copy, fmtDate, initials, statusPill, igLink, ring, countUp, setupTabs, logout, passwordModal, STATUS, renderRanking, renderHighlights, bars, pager, initShell, debounce };
 
   document.addEventListener('DOMContentLoaded', () => { mountEagles(); sparkles(); });
 })();

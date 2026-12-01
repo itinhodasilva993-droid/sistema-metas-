@@ -52,6 +52,17 @@
     $('#m-history').innerHTML = d.history.map((h) => `<div class="tier ${h.hit ? 'hit' : ''}" style="padding:8px 0"><div class="medal" style="width:34px;height:34px;font-size:15px">${h.hit ? '🏆' : '·'}</div>
       <div class="info"><b>${esc(h.label)}</b><span>${h.approved} aprovados</span></div></div>`).join('');
 
+    A.renderHighlights($('#m-hl'), d.highlights, d.user.id);
+    // Comemoração: destaque da semana passada (uma vez por semana)
+    try {
+      const l = d.highlights && d.highlights.last;
+      const key = 'destaque-' + (l && l.start);
+      const won = l && [l.champion, l.first].some((p) => p && p.id === d.user.id);
+      if (won && !localStorage.getItem(key)) {
+        localStorage.setItem(key, '1'); A.celebrate();
+        toast(l.champion && l.champion.id === d.user.id ? 'Você foi a campeã da semana passada! 👑' : 'Você bateu a meta primeiro na semana passada! ⚡', 'ok');
+      }
+    } catch { /* sem storage */ }
     // Comemoração: só uma vez por semana ao bater a meta
     try {
       const key = 'celebrated-' + d.week.start;

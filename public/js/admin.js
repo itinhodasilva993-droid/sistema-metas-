@@ -66,6 +66,7 @@
       ['Meta batida', `${d.hitCount}/${d.members}`, `meta padrão: ${d.goal} perfis`, '🏆'],
       ['Taxa de aprovação', rate + '%', `${t.rejected} recusados`, '★'],
     ].map(([k, v, s, i]) => `<div class="card stat"><div class="ico">${i}</div><div class="k">${k}</div><div class="v gold-text">${v}</div><div class="s">${s}</div></div>`).join('');
+    A.renderHighlights($('#d-hl'), d.highlights);
     $('#d-hit').textContent = `${d.hitCount} de ${d.members} bateram a meta`;
     const team = $('#d-team');
     A.renderRanking(null, team, d.ranking, { details: true });
