@@ -371,12 +371,13 @@ app.post('/api/member/submissions', requireMember, async (req, res) => {
   const added = results.filter((r) => r.ok);
   res.json({ results, added: added.length });
   if (added.length) {
-    // uma notificação separada para cada perfil enviado, só com "Avaliar perfil 🛑"
+    const who = req.user.name || req.user.username;
+    // uma notificação separada para cada perfil enviado: título + nome da participante e @ do perfil
     (async () => {
       for (const a of added) {
         await Push.notifyAdmins({
-          title: 'Avaliar perfil 🛑',
-          body: '',
+          title: 'Avaliar perfil 📲',
+          body: `${who}\n@${a.handle}`,
           url: '/admin#avaliacao', tag: `novo-perfil-${a.handle}`,
         }).catch(() => {});
       }
@@ -408,7 +409,7 @@ app.post('/api/push/unsubscribe', requireAuth, async (req, res) => {
 app.post('/api/push/test', requireAuth, async (req, res) => {
   const admin = req.user.role === 'admin';
   const n = await Push.notifyUser(req.user.id, admin
-    ? { title: 'Avaliar perfil 🛑', body: '', url: '/admin#avaliacao', tag: 'teste' }
+    ? { title: 'Avaliar perfil 📲', body: 'Nome da participante\n@perfil', url: '/admin#avaliacao', tag: 'teste' }
     : { title: 'Notificações ativadas ✅', body: 'Você vai receber um aviso quando seus perfis forem aprovados ou reprovados.', url: '/painel#envios', tag: 'teste' });
   res.json({ ok: true, sent: n });
 });
