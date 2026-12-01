@@ -101,7 +101,7 @@ function walk(o, fn, path = '', depth = 0) {
   if (!o || typeof o !== 'object' || depth > 8) return;
   for (const [k, v] of Object.entries(o)) {
     const p = path ? path + '.' + k : k;
-    fn(k.toLowerCase(), v, p);
+    fn(k.toLowerCase().replace(/_/g, ''), v, p);
     if (v && typeof v === 'object') walk(v, fn, p, depth + 1);
   }
 }
@@ -116,10 +116,12 @@ function generic(body) {
       if (!r.chatName && k === 'name' && /(chat|group|conversation)\.name$/.test(lp)) r.chatName = v;
       if (!r.senderName && ['sendername', 'pushname', 'notifyname', 'authorname', 'contactname'].includes(k)) r.senderName = v;
       if (!r.senderName && k === 'name' && /(sender|author|contact|from|participant)\.name$/.test(lp)) r.senderName = v;
-      if (!r.senderPhone && ['participantphone', 'participant', 'author'].includes(k)) r.senderPhone = v;
-      if (!r.senderPhone && ['phone', 'id', 'number'].includes(k) && /(sender|author|participant|from)\.(phone|id|number)$/.test(lp)) r.senderPhone = v;
+      if (!r.senderPhone && ['participantphone', 'participant', 'author', 'participantlid'].includes(k)) r.senderPhone = v;
+      if (!r.senderPhone && ['phone', 'id', 'number', 'identifier'].includes(k) && /(sender|author|participant|from)\.(phone|id|number|identifier)$/.test(lp)) r.senderPhone = v;
+      if (k === 'name' && /recipient\.name$/.test(lp) && v) r.recipientName = v;
       if (!r.messageId && ['messageid', 'message_id', 'wamid'].includes(k)) r.messageId = v;
       if (!r.messageId && k === 'id' && /(^|key\.|message\.)id$/.test(lp)) r.messageId = v;
+      if (!r.messageId && (k === 'id' || k === 'identifier') && /^message\.(_id|identifier)$/.test(lp)) r.messageId = v;
       if (k === 'direction' && /out|sent/i.test(v)) r.fromMe = true;
       if (k === 'type' && /group/i.test(v) && /chat|conversation/.test(lp)) r.isGroup = true;
     } else if (typeof v === 'boolean') {
@@ -135,6 +137,8 @@ function generic(body) {
   if (!r.chatId) {
     walk(body, (k, v) => { if (!r.chatId && typeof v === 'string' && ['chatid', 'chat_id', 'remotejid', 'phone', 'conversationid', 'groupid', 'group_id'].includes(k)) r.chatId = v; });
   }
+  // Z-API Omni: em mensagem de grupo, o "destinatário" é o próprio grupo
+  if (!r.chatName && r.isGroup && r.recipientName) r.chatName = r.recipientName;
   const at = r.at ? (r.at < 1e12 ? r.at * 1000 : r.at) : Date.now();
   return { isGroup: r.isGroup, fromMe: r.fromMe, chatId: r.chatId, chatName: r.chatName, senderName: r.senderName,
     senderPhone: String(r.senderPhone).split('@')[0], messageId: r.messageId, at, text: [...new Set(r.texts)].join('\n') };
@@ -211,6 +215,9 @@ async function handleMessage(body) {
   try {
     const raw = JSON.stringify(body || {}).slice(0, 3000);
     await D.run("INSERT INTO settings (key, value) VALUES ('wa_last_payload', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      JSON.stringify({ at: Date.now(), result: r, raw }));
+    const n = normalize(body);
+    if (n && n.isGroup) await D.run("INSERT INTO settings (key, value) VALUES ('wa_last_group_payload', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
       JSON.stringify({ at: Date.now(), result: r, raw }));
   } catch { /* */ }
   return r;
@@ -324,11 +331,13 @@ async function overview(dayStr, origin) {
   const lastHit = await D.get("SELECT value FROM settings WHERE key = 'wa_last_hit'");
   const lastPayload = await D.get("SELECT value FROM settings WHERE key = 'wa_last_payload'");
   let last = null; try { last = lastPayload ? JSON.parse(lastPayload.value) : null; } catch { /* */ }
+  const lastGroupPayload = await D.get("SELECT value FROM settings WHERE key = 'wa_last_group_payload'");
+  let lastGroup = null; try { lastGroup = lastGroupPayload ? JSON.parse(lastGroupPayload.value) : null; } catch { /* */ }
   const token = await webhookToken();
   return {
     day: r.day,
     today: dayRange().day,
-    webhook: { url: `${origin}/webhook/whatsapp?token=${token}`, fromEnv: !!process.env.WHATSAPP_WEBHOOK_TOKEN, lastHit: lastHit ? Number(lastHit.value) : null, last },
+    webhook: { url: `${origin}/webhook/whatsapp?token=${token}`, fromEnv: !!process.env.WHATSAPP_WEBHOOK_TOKEN, lastHit: lastHit ? Number(lastHit.value) : null, last, lastGroup },
     stats: {
       valid: activeBoard.reduce((a, b) => a + b.valid, 0),
       repeated: activeBoard.reduce((a, b) => a + b.repeated, 0),

@@ -418,9 +418,9 @@
           <button class="btn btn-gold btn-sm" id="wa-copy">Copiar</button>
           ${w.fromEnv ? '' : '<button class="btn btn-ghost btn-sm" id="wa-rotate" title="Gera um endereço novo; o antigo para de funcionar">Trocar senha</button>'}</div>
       </details>
-      ${w.last ? `<details><summary>Última mensagem que chegou (para conferir)</summary>
-        <p class="muted" style="margin:10px 0 6px">${fmtDate(w.last.at)} · Resultado: <b>${esc(w.last.result && (w.last.result.ignored ? 'ignorada (' + w.last.result.ignored + ')' : `${w.last.result.saved || 0} perfil(is) salvo(s)`))}</b></p>
-        <div class="cred" style="max-height:220px;overflow:auto;font-size:12px">${esc(w.last.raw)}</div></details>` : ''}`;
+      ${[['Última mensagem de GRUPO que chegou (para conferir)', w.lastGroup], ['Última mensagem que chegou (qualquer conversa)', w.last]].filter((x) => x[1]).map(([t, l]) => `<details><summary>${t}</summary>
+        <p class="muted" style="margin:10px 0 6px">${fmtDate(l.at)} · Resultado: <b>${esc(l.result && (l.result.ignored ? 'ignorada (' + l.result.ignored + ')' : `${l.result.saved || 0} perfil(is) salvo(s)`))}</b></p>
+        <div class="cred" style="max-height:260px;overflow:auto;font-size:12px">${esc(l.raw)}</div></details>`).join('')}`;
     $('#wa-copy').addEventListener('click', () => A.copy(w.url));
     const rot = $('#wa-rotate');
     if (rot) rot.addEventListener('click', async () => {
