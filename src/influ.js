@@ -53,7 +53,7 @@ function ensureSchema() {
       for (const s of SCHEMA) await D.run(s);
       // colunas de engajamento (v35)
       const cols = (await D.all('PRAGMA table_info(profile_stats)')).map((c) => c.name);
-      for (const c of ['avg_likes', 'avg_comments', 'eng_posts']) if (!cols.includes(c)) await D.run(`ALTER TABLE profile_stats ADD COLUMN ${c} INTEGER`);
+      for (const c of ['avg_likes', 'avg_comments', 'eng_posts', 'is_private']) if (!cols.includes(c)) await D.run(`ALTER TABLE profile_stats ADD COLUMN ${c} INTEGER`);
       // uma vez só: traz os números lançados na primeira versão da aba (v30)
       const done = await D.get("SELECT value FROM settings WHERE key = 'influ_v31'");
       if (!done) {
@@ -142,7 +142,8 @@ function summarize(series, day0) {
       break;
     }
   }
-  return { last, prev, delta, lastPost, posting, eng };
+  const isPrivate = !!(last && last.is_private);
+  return { last, prev, delta, lastPost, posting, eng, isPrivate };
 }
 
 async function overview(q = {}) {
@@ -178,6 +179,7 @@ async function overview(q = {}) {
     followers: profiles.reduce((a, p) => a + ((p.last && p.last.followers) || 0), 0),
     engAvg: (() => { const e = profiles.filter((p) => p.eng); return e.length ? Math.round((e.reduce((a, p) => a + p.eng.rate, 0) / e.length) * 100) / 100 : null; })(),
     engCount: profiles.filter((p) => p.eng).length,
+    private: profiles.filter((p) => p.isPrivate).length,
   };
   const people = [...new Set(profiles.map((p) => p.who).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
 
@@ -189,6 +191,7 @@ async function overview(q = {}) {
   else if (q.filter === 'active') list = list.filter((p) => p.posting === 'active');
   else if (q.filter === 'stopped') list = list.filter((p) => p.posting === 'stopped' || p.posting === 'slow');
   else if (q.filter === 'data') list = list.filter((p) => p.last);
+  else if (q.filter === 'private') list = list.filter((p) => p.isPrivate);
   const F = (p) => (p.last && p.last.followers != null ? p.last.followers : -1);
   if (q.sort === 'followers') list.sort((a, b) => F(b) - F(a));
   else if (q.sort === 'growth') list.sort((a, b) => (b.delta.followers ?? -Infinity) - (a.delta.followers ?? -Infinity));
@@ -292,6 +295,14 @@ async function autoInfo() {
   return { enabled: !!process.env.APIFY_TOKEN, running, last, nextCycle: cs + CYCLE_MS, ...(await monthUsage()) };
 }
 
+// @ que a última busca do Apify viu como privados
+async function privateHandles() {
+  const rows = await D.all(`SELECT s.handle FROM profile_stats s
+    JOIN (SELECT handle, MAX(created_at) AS m FROM profile_stats WHERE source = 'apify' GROUP BY handle) x ON x.handle = s.handle AND x.m = s.created_at
+    WHERE s.source = 'apify' AND s.is_private = 1`);
+  return rows.map((r) => r.handle.toLowerCase());
+}
+
 // Turma do ciclo que começou em cs: aprovados em [cs-48h, cs) que ainda não têm busca do Apify depois da aprovação
 async function cycleHandles(cs) {
   await ensureSchema();
@@ -300,7 +311,8 @@ async function cycleHandles(cs) {
   const rows = await D.all("SELECT handle, created_at FROM profile_stats WHERE source = 'apify' AND created_at >= ?", cs - CYCLE_MS - 6 * 3600000);
   const done = new Map();
   for (const r of rows) { const k = r.handle.toLowerCase(); done.set(k, Math.max(done.get(k) || 0, r.created_at)); }
-  return [...new Set(batch.filter((p) => !((done.get(p.handle.toLowerCase()) || 0) >= p.at - 6 * 3600000)).map((p) => p.handle.toLowerCase()))];
+  const priv = new Set(await privateHandles());
+  return [...new Set(batch.filter((p) => !((done.get(p.handle.toLowerCase()) || 0) >= p.at - 6 * 3600000)).map((p) => p.handle.toLowerCase()))].filter((h) => !priv.has(h));
 }
 
 async function apify(path, opts = {}) {
@@ -327,9 +339,14 @@ async function refreshAll(userId = null, list = null) {
   try {
     await ensureSchema();
     let handles = list;
+    let skippedPrivate = 0;
     if (!handles) {
       const now = Date.now();
       handles = [...new Set((await allProfiles()).filter((p) => p.at >= cycleStart(now) - CYCLE_MS).map((p) => p.handle.toLowerCase()))];
+      // economia: quem já apareceu como privado não é buscado de novo (não dá pra ver nada dele)
+      const priv = new Set(await privateHandles());
+      skippedPrivate = handles.filter((h) => priv.has(h)).length;
+      handles = handles.filter((h) => !priv.has(h));
     }
     if (!handles.length) return { ok: true, updated: 0, asked: 0 };
     const usage = await monthUsage();
@@ -365,15 +382,15 @@ async function refreshAll(userId = null, list = null) {
       const avg = (k) => (posts.length ? Math.round(posts.reduce((a, p) => a + (Number(p[k]) > 0 ? Number(p[k]) : 0), 0) / posts.length) : null);
       const avgLikes = avg('likesCount'), avgComments = avg('commentsCount');
       // não apaga stories/visitas lançados à mão no mesmo dia
-      await D.run(`INSERT INTO profile_stats (handle, day, followers, following, posts, last_post, avg_likes, avg_comments, eng_posts, source, created_at, created_by)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'apify', ?, ?)
+      await D.run(`INSERT INTO profile_stats (handle, day, followers, following, posts, last_post, avg_likes, avg_comments, eng_posts, is_private, source, created_at, created_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'apify', ?, ?)
         ON CONFLICT(handle, day) DO UPDATE SET followers = excluded.followers, following = excluded.following, posts = excluded.posts,
           last_post = COALESCE(excluded.last_post, profile_stats.last_post), avg_likes = excluded.avg_likes, avg_comments = excluded.avg_comments,
-          eng_posts = excluded.eng_posts, source = 'apify', created_at = excluded.created_at`,
-      h, day, it.followersCount ?? null, it.followsCount ?? null, it.postsCount ?? null, lastPost, avgLikes, avgComments, posts.length || null, Date.now(), userId);
+          eng_posts = excluded.eng_posts, is_private = excluded.is_private, source = 'apify', created_at = excluded.created_at`,
+      h, day, it.followersCount ?? null, it.followsCount ?? null, it.postsCount ?? null, lastPost, avgLikes, avgComments, posts.length || null, it.private ? 1 : 0, Date.now(), userId);
       updated++;
     }
-    const info = { at: Date.now(), ok: true, asked: handles.length, updated, private: priv, secs: Math.round((Date.now() - started) / 1000) };
+    const info = { at: Date.now(), ok: true, asked: handles.length, updated, private: priv, skippedPrivate, secs: Math.round((Date.now() - started) / 1000) };
     await setS('influ_auto_info', JSON.stringify(info));
     console.log(`✔ Margem das influ: ${updated}/${handles.length} perfis atualizados pelo Apify`);
     return { ok: true, ...info };

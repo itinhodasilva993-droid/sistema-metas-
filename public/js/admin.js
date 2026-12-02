@@ -593,7 +593,7 @@
         return `<div class="inf-row" data-i="${idx}">
           <div class="inf-r-main"><div class="inf-r-h">${igLink(p.url, p.handle)}</div>
             <div class="inf-r-sub">${esc(p.who || '—')} · ${src} · ${p.waiting && !p.last ? `<span class="inf-wait">busca ${fmtDate(p.fetchAt)}</span> · ` : ''}<span class="inf-leave">sai ${fmtDate(p.expiresAt)}</span></div>
-            <div class="inf-r-post">${postingChip(p, d.today)}</div></div>
+            <div class="inf-r-post">${p.isPrivate ? '<span class="status repetido">🔒 Privado · não é buscado de novo</span>' : postingChip(p, d.today)}</div></div>
           <div class="inf-r-nums">
             <div class="inf-r-n"><span class="v gold-text">${fmtN(L.followers)}</span><span class="k">seguidores</span>${deltaPill(p.delta.followers, P.followers)}</div>
             <div class="inf-r-n"><span class="v ${engCls(p.eng)}">${p.eng ? String(p.eng.rate).replace('.', ',') + '%' : '—'}</span><span class="k">engajamento</span>${p.eng ? `<span class="inf-eng-s">❤ ${fmtN(p.eng.likes)} · 💬 ${fmtN(p.eng.comments)} por post</span>` : ''}</div>
@@ -626,7 +626,7 @@
     if (!a.enabled) st = '<span class="dot wait"></span>Desligada. Para os números virem sozinhos, crie a conta no Apify e coloque o <b>APIFY_TOKEN</b> no Render.';
     else if (a.running) st = '<span class="dot wait"></span>Buscando agora... pode levar alguns minutos.';
     else if (L && !L.ok) st = `<span class="dot bad"></span>A última busca falhou (${fmtDate(L.at)}): ${esc(L.error)}`;
-    else st = `<span class="dot on"></span>Ligada. A cada 2 dias, às 4h, a turma antiga sai e os perfis novos são buscados. Próxima troca: <b>${fmtDate(a.nextCycle)}</b>.${L ? ` Última busca ${fmtDate(L.at)} (${L.updated} de ${L.asked}).` : ''}`;
+    else st = `<span class="dot on"></span>Ligada. A cada 2 dias, às 4h, a turma antiga sai e os perfis novos são buscados. Próxima troca: <b>${fmtDate(a.nextCycle)}</b>.${L ? ` Última busca ${fmtDate(L.at)} (${L.updated} de ${L.asked}${L.skippedPrivate ? `, ${L.skippedPrivate} privados pulados` : ''}).` : ''} Só perfis aprovados são buscados, e quem é privado não é buscado de novo.`;
     const pct = a.limit ? Math.min(100, Math.round((a.used / a.limit) * 100)) : 0;
     box.innerHTML = `<div class="inf-auto-row"><div style="flex:1 1 320px"><div class="tg-k">Atualização automática (Apify)</div><div class="inf-auto-st">${st}</div>
       ${a.enabled ? `<div class="inf-auto-use"><div class="pbar ${pct >= 90 ? '' : 'green'}"><i style="width:${pct}%"></i></div>
@@ -647,7 +647,7 @@
     });
     const b = $('#inf-refresh');
     if (b) b.addEventListener('click', async () => {
-      if (!(await confirmBox('Buscar de novo todos os perfis que estão na aba? Cada perfil conta 1 busca no limite do mês.', 'Atualizar'))) return;
+      if (!(await confirmBox('Buscar de novo os perfis que estão na aba? Os privados são pulados. Cada perfil conta 1 busca no limite do mês.', 'Atualizar'))) return;
       try { await api('/api/admin/influ/refresh', { method: 'POST' }); toast('Atualizando... os números aparecem em alguns minutos.', 'ok'); loadInflu(); } catch (e) { toast(e.message, 'err'); }
     });
     clearTimeout(infPoll);
