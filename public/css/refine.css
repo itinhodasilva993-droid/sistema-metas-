@@ -372,3 +372,61 @@ tr:hover td { background: rgba(255,255,255,.02); }
   .lx2 .lx-btn, .lx2 .lx-alt { height: 48px; }
 }
 @media (max-width: 380px) { .lx2 .lx-alts { grid-template-columns: 1fr; } }
+
+/* ---------- Login v40b: lado esquerdo com fios de seda dourada + o próprio sistema ---------- */
+.lx-art2 { background: radial-gradient(120% 80% at 70% 110%, #1d160a 0%, #0b0a08 45%, #060606 100%); }
+.lx-art2::after { background: radial-gradient(90% 60% at 50% 0%, rgba(0,0,0,0) 0%, rgba(0,0,0,.35) 100%); }
+.lx-silk { position: absolute !important; inset: 0; width: 100%; height: 100%; z-index: 0 !important; }
+.lx-art2::before { content: ''; position: absolute; inset: 0; z-index: 0; pointer-events: none; opacity: .5;
+  background-image: linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px);
+  background-size: 56px 56px; -webkit-mask-image: radial-gradient(70% 60% at 50% 40%, #000, transparent); mask-image: radial-gradient(70% 60% at 50% 40%, #000, transparent); }
+
+.lx-show { position: relative; align-self: center; width: min(420px, 100%); margin: 24px 0 64px; }
+.lx-show::before { content: ''; position: absolute; inset: -30% -25%; background: radial-gradient(closest-side, rgba(214,178,94,.16), transparent); pointer-events: none; }
+.lx-mock { background: rgba(20,20,22,.72); border: 1px solid rgba(255,255,255,.09); border-radius: 16px; padding: 18px 20px 20px;
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: 0 40px 80px rgba(0,0,0,.55), 0 0 0 1px rgba(214,178,94,.08);
+  animation: lxIn .9s .35s cubic-bezier(.2,.7,.2,1) both; }
+.lx-mock-head { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--muted); font-weight: 500; margin-bottom: 14px; }
+.lx-live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ok); }
+.lx-live i { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px rgba(76,195,138,.15); }
+.lx-mock-main { display: grid; grid-template-columns: 124px 1fr; gap: 20px; align-items: center; }
+.lx-ring { position: relative; width: 124px; height: 124px; }
+.lx-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.lx-ring circle { fill: none; stroke-width: 7; }
+.lx-ring .t { stroke: rgba(255,255,255,.07); }
+.lx-ring .b { stroke: var(--gold); stroke-linecap: round; stroke-dasharray: 326.7; stroke-dashoffset: 326.7; animation: lxRing 1.6s .7s cubic-bezier(.2,.7,.2,1) forwards; }
+.lx-ring-c { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
+.lx-ring-c b { font-size: 32px; font-weight: 600; letter-spacing: -0.04em; color: #fff; font-variant-numeric: tabular-nums; line-height: 1; }
+.lx-ring-c span { font-size: 12px; color: var(--dim); margin-top: 4px; }
+.lx-mock-big { font-size: 17px; font-weight: 600; letter-spacing: -0.02em; color: #fff; }
+.lx-mock-big b { color: var(--gold-2); font-weight: 600; }
+.lx-mock-sub { font-size: 12.5px; color: var(--dim); margin: 2px 0 14px; }
+.lx-bars { display: flex; align-items: flex-end; gap: 6px; height: 46px; }
+.lx-bars i { flex: 1; height: var(--h); background: var(--gold); border-radius: 3px 3px 1px 1px; transform-origin: bottom; animation: lxBar .8s cubic-bezier(.2,.7,.2,1) both; }
+.lx-bars i.off { background: rgba(214,178,94,.18); }
+.lx-bars i:nth-child(1) { animation-delay: .9s; } .lx-bars i:nth-child(2) { animation-delay: .96s; } .lx-bars i:nth-child(3) { animation-delay: 1.02s; }
+.lx-bars i:nth-child(4) { animation-delay: 1.08s; } .lx-bars i:nth-child(5) { animation-delay: 1.14s; } .lx-bars i:nth-child(6) { animation-delay: 1.2s; } .lx-bars i:nth-child(7) { animation-delay: 1.26s; }
+.lx-days { display: flex; gap: 6px; margin-top: 6px; }
+.lx-days span { flex: 1; text-align: center; font-size: 10.5px; color: var(--dim); }
+
+.lx-toast { position: absolute; right: -36px; bottom: -58px; display: flex; align-items: center; gap: 12px; min-width: 250px;
+  background: rgba(24,24,27,.9); border: 1px solid rgba(255,255,255,.1); border-radius: 12px; padding: 11px 14px;
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: 0 24px 50px rgba(0,0,0,.5);
+  animation: lxToast .7s 2.3s cubic-bezier(.2,.7,.2,1) both; }
+.lx-toast-ic { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: rgba(76,195,138,.14); color: var(--ok); flex: none; }
+.lx-toast-ic svg { width: 15px; height: 15px; }
+.lx-toast b { display: block; font-size: 13.5px; font-weight: 600; color: #fff; }
+.lx-toast span { font-size: 12px; color: var(--muted); }
+.lx-toast em { margin-left: auto; font-style: normal; font-size: 11.5px; color: var(--dim); align-self: flex-start; }
+
+@keyframes lxIn { from { opacity: 0; transform: translateY(18px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes lxRing { to { stroke-dashoffset: 52.3; } }
+@keyframes lxBar { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes lxToast { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .lx-ring .b { stroke-dashoffset: 52.3; } }
+
+@media (max-width: 1100px) { .lx-toast { right: 0; } }
+@media (max-width: 900px) {
+  .lx-show { display: none; }
+  .lx-art2 { min-height: 240px; }
+}
