@@ -1,5 +1,5 @@
 /* Tarefas automáticas (rodam sozinhas dentro do servidor):
-   - Resumo diário para o ADM às 20h
+   - Resumo do dia para o ADM às 16h e às 22h30
    - Lembrete na quinta às 19h para quem está atrasada na meta
    - Horário de silêncio (23h às 7h): os avisos de "Avaliar perfil" ficam guardados e chegam juntos às 7h
    - Fechamento da semana: à meia-noite de domingo para segunda grava o resultado, a campeã e avisa o ADM
@@ -8,7 +8,9 @@ const { D, getSettings, setSetting } = require('./db');
 const U = require('./util');
 const Push = require('./push');
 
-const QUIET_START = 23, QUIET_END = 7, SUMMARY_HOUR = 20, REMINDER_WD = 4, REMINDER_HOUR = 19;
+const QUIET_START = 23, QUIET_END = 7, REMINDER_WD = 4, REMINDER_HOUR = 19;
+// Horários do resumo do dia (Brasília): 16h00 e 22h30, em minutos do dia
+const SUMMARY_SLOTS = [16 * 60, 22 * 60 + 30];
 const on = (v) => String(v) !== '0';
 const dateKey = (p) => `${p.y}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`;
 
@@ -128,8 +130,12 @@ async function tick(rankingFn, labelFn) {
     const p = U.localParts(Date.now());
     const day = dateKey(p);
     if (!isQuiet()) await flushQuiet(s);
-    if (on(s.auto_summary) && p.h >= SUMMARY_HOUR && s.last_summary !== day) {
-      await setSetting('last_summary', day);
+    // Se o servidor acordar atrasado, manda só o último horário que já passou (nunca dois de uma vez)
+    const nowMin = p.h * 60 + (p.min || 0);
+    const slot = SUMMARY_SLOTS.reduce((acc, m, i) => (nowMin >= m ? i : acc), -1);
+    const slotKey = `${day}#${slot}`;
+    if (on(s.auto_summary) && slot >= 0 && s.last_summary !== slotKey) {
+      await setSetting('last_summary', slotKey);
       await dailySummary(rankingFn);
     }
     const week = String(U.weekRange().start);

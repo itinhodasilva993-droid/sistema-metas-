@@ -54,11 +54,11 @@ function tzOffsetMinutes(date, timeZone = TZ) {
 
 function localParts(ms, timeZone = TZ) {
   const dtf = new Intl.DateTimeFormat('en-US', {
-    timeZone, year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short', hour: '2-digit', hourCycle: 'h23',
+    timeZone, year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   });
   const p = Object.fromEntries(dtf.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
   const wd = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 7 }[p.weekday];
-  return { y: +p.year, m: +p.month, d: +p.day, wd, h: +p.hour % 24 };
+  return { y: +p.year, m: +p.month, d: +p.day, wd, h: +p.hour % 24, min: +p.minute };
 }
 
 // Converte meia-noite local (y,m,d) para timestamp UTC
