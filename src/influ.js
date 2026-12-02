@@ -297,6 +297,32 @@ async function autoInfo() {
   return { enabled: !!process.env.APIFY_TOKEN, running, last, nextCycle: cs + CYCLE_MS, queueMode: (await getS('influ_queue_mode')) || 'auto', ...(await monthUsage()) };
 }
 
+// @ que o Apify não achou (perfil apagado, trocou de nome...). Ficam 7 dias sem buscar de novo:
+// antes a fila buscava esses perfis a cada 5 minutos e gastava o limite do mês à toa.
+const MISSING_MS = 7 * 86400000;
+async function missingMap() {
+  let m = {};
+  try { m = JSON.parse((await getS('influ_missing')) || '{}') || {}; } catch { m = {}; }
+  const now = Date.now();
+  for (const [h, t] of Object.entries(m)) if (now - t > 2 * MISSING_MS) delete m[h];
+  return m;
+}
+async function recentMissing() {
+  const m = await missingMap(), now = Date.now();
+  return new Set(Object.keys(m).filter((h) => now - m[h] < MISSING_MS));
+}
+async function saveMissing(notFound, found) {
+  const m = await missingMap();
+  for (const h of notFound) m[h] = Date.now();
+  for (const h of found) delete m[h];
+  await setS('influ_missing', JSON.stringify(m));
+}
+// depois de uma falha do Apify, espera 30 min antes de tentar sozinho de novo
+const FAIL_WAIT_MS = 30 * 60000;
+async function inBackoff() {
+  return Date.now() < (parseInt(await getS('influ_fail_until'), 10) || 0);
+}
+
 // @ que a última busca do Apify viu como privados
 async function privateHandles() {
   const rows = await D.all(`SELECT s.handle FROM profile_stats s
@@ -314,7 +340,8 @@ async function cycleHandles(cs) {
   const done = new Map();
   for (const r of rows) { const k = r.handle.toLowerCase(); done.set(k, Math.max(done.get(k) || 0, r.created_at)); }
   const priv = new Set(await privateHandles());
-  return [...new Set(batch.filter((p) => !((done.get(p.handle.toLowerCase()) || 0) >= p.at - REUSE_MS)).map((p) => p.handle.toLowerCase()))].filter((h) => !priv.has(h));
+  const miss = await recentMissing();
+  return [...new Set(batch.filter((p) => !((done.get(p.handle.toLowerCase()) || 0) >= p.at - REUSE_MS)).map((p) => p.handle.toLowerCase()))].filter((h) => !priv.has(h) && !miss.has(h));
 }
 
 async function apify(path, opts = {}) {
@@ -369,6 +396,7 @@ async function refreshAll(userId = null, list = null) {
     await addUsage(handles.length);
     const day = today();
     let updated = 0, priv = 0;
+    const got = new Set();
     for (const it of Array.isArray(items) ? items : []) {
       const h = String(it.username || '').toLowerCase();
       if (!h || !handles.includes(h)) continue;
@@ -391,13 +419,18 @@ async function refreshAll(userId = null, list = null) {
           eng_posts = excluded.eng_posts, is_private = excluded.is_private, source = 'apify', created_at = excluded.created_at`,
       h, day, it.followersCount ?? null, it.followsCount ?? null, it.postsCount ?? null, lastPost, avgLikes, avgComments, posts.length || null, it.private ? 1 : 0, Date.now(), userId);
       updated++;
+      got.add(h);
     }
-    const info = { at: Date.now(), ok: true, asked: handles.length, updated, private: priv, skippedPrivate, secs: Math.round((Date.now() - started) / 1000) };
+    const notFound = handles.filter((h) => !got.has(h));
+    await saveMissing(notFound, [...got]);
+    await setS('influ_fail_until', 0);
+    const info = { at: Date.now(), ok: true, asked: handles.length, updated, private: priv, skippedPrivate, notFound: notFound.length, secs: Math.round((Date.now() - started) / 1000) };
     await setS('influ_auto_info', JSON.stringify(info));
     console.log(`✔ Margem das influ: ${updated}/${handles.length} perfis atualizados pelo Apify`);
     return { ok: true, ...info };
   } catch (e) {
     await setS('influ_auto_info', JSON.stringify({ at: Date.now(), ok: false, error: e.message }));
+    await setS('influ_fail_until', Date.now() + FAIL_WAIT_MS).catch(() => {});
     console.error('✖ Margem das influ (Apify):', e.message);
     return { error: e.message };
   } finally { running = false; }
@@ -413,9 +446,10 @@ async function peek(handles) {
   const rows = await D.all(`SELECT * FROM profile_stats WHERE handle IN (${hs.map(() => '?').join(',')}) ORDER BY day`, ...hs);
   const by = new Map();
   for (const r of rows) { const k = r.handle.toLowerCase(); if (!by.has(k)) by.set(k, []); by.get(k).push(r); }
+  const miss = await recentMissing();
   for (const h of hs) {
     const ser = by.get(h);
-    if (!ser) continue;
+    if (!ser) { if (miss.has(h)) out[h] = { notFound: true }; continue; }
     const sm = summarize(ser, today());
     out[h] = { last: sm.last && { day: sm.last.day, followers: sm.last.followers, posts: sm.last.posts, following: sm.last.following }, eng: sm.eng, lastPost: sm.lastPost, posting: sm.posting, isPrivate: sm.isPrivate, delta: sm.delta };
   }
@@ -436,7 +470,8 @@ async function queueHandles() {
   if (!pend.length) return [];
   const recent = new Set((await D.all("SELECT DISTINCT handle FROM profile_stats WHERE source = 'apify' AND created_at >= ?", Date.now() - 7 * 86400000)).map((r) => r.handle.toLowerCase()));
   const priv = new Set(await privateHandles());
-  return pend.map((r) => r.handle.toLowerCase()).filter((h) => !recent.has(h) && !priv.has(h));
+  const miss = await recentMissing();
+  return pend.map((r) => r.handle.toLowerCase()).filter((h) => !recent.has(h) && !priv.has(h) && !miss.has(h));
 }
 async function fetchNow(handles, userId) {
   if (!process.env.APIFY_TOKEN) return { error: 'Falta colocar o APIFY_TOKEN no Render.' };
@@ -452,6 +487,7 @@ async function fetchNow(handles, userId) {
 async function queueTick() {
   if (!process.env.APIFY_TOKEN || running) return;
   if (((await getS('influ_queue_mode')) || 'auto') !== 'auto') return;
+  if (await inBackoff()) return;
   const u = await monthUsage();
   if (u.used >= u.limit) return;
   const list = await queueHandles();
@@ -464,11 +500,13 @@ async function autoTick() {
     const cs = cycleStart();
     if (Date.now() - cs > 12 * 3600000) return; // só roda perto das 4h do dia do ciclo
     if (String(await getS('influ_last_cycle')) === String(cs)) return;
+    if (await inBackoff()) return;
     const usage = await monthUsage();
     const list = await cycleHandles(cs);
-    await setS('influ_last_cycle', cs);
-    if (!list.length || usage.used >= usage.limit) return;
-    await refreshAll(null, list);
+    if (!list.length || usage.used >= usage.limit) { await setS('influ_last_cycle', cs); return; }
+    const r = await refreshAll(null, list);
+    // se o Apify falhar às 4h, tenta de novo em 30 min (antes a turma ficava sem números até a troca seguinte)
+    if (r && r.ok) await setS('influ_last_cycle', cs);
   } catch (e) { console.error('✖ Margem das influ (rodízio):', e.message); }
 }
 async function tick() {

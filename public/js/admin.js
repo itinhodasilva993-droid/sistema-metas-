@@ -147,6 +147,7 @@
   function qStatsHtml(h) {
     const st = qStats.items[h], info = qStats.info;
     if (st) {
+      if (st.notFound) return '<span class="status repetido">⚠ Perfil não encontrado no Instagram (apagado ou mudou de nome?)</span>';
       if (st.isPrivate) return '<span class="status repetido">🔒 Perfil privado</span>';
       const L = st.last || {};
       return `<div class="q-st-post">${postingChip(st, todayStr())}</div>
@@ -670,7 +671,7 @@
     if (!a.enabled) st = '<span class="dot wait"></span>Desligada. Para os números virem sozinhos, crie a conta no Apify e coloque o <b>APIFY_TOKEN</b> no Render.';
     else if (a.running) st = '<span class="dot wait"></span>Buscando agora... pode levar alguns minutos.';
     else if (L && !L.ok) st = `<span class="dot bad"></span>A última busca falhou (${fmtDate(L.at)}): ${esc(L.error)}`;
-    else st = `<span class="dot on"></span>Ligada. A cada 2 dias, às 4h, a turma antiga sai e os perfis novos são buscados. Próxima troca: <b>${fmtDate(a.nextCycle)}</b>.${L ? ` Última busca ${fmtDate(L.at)} (${L.updated} de ${L.asked}${L.skippedPrivate ? `, ${L.skippedPrivate} privados pulados` : ''}).` : ''} Só perfis aprovados são buscados, e quem é privado não é buscado de novo.`;
+    else st = `<span class="dot on"></span>Ligada. A cada 2 dias, às 4h, a turma antiga sai e os perfis novos são buscados. Próxima troca: <b>${fmtDate(a.nextCycle)}</b>.${L ? ` Última busca ${fmtDate(L.at)} (${L.updated} de ${L.asked}${L.skippedPrivate ? `, ${L.skippedPrivate} privados pulados` : ''}${L.notFound ? `, ${L.notFound} não encontrados` : ''}).` : ''} Só perfis aprovados são buscados, e quem é privado não é buscado de novo.`;
     const pct = a.limit ? Math.min(100, Math.round((a.used / a.limit) * 100)) : 0;
     box.innerHTML = `<div class="inf-auto-row"><div style="flex:1 1 320px"><div class="tg-k">Atualização automática (Apify)</div><div class="inf-auto-st">${st}</div>
       ${a.enabled ? `<div class="inf-auto-use"><div class="pbar ${pct >= 90 ? '' : 'green'}"><i style="width:${pct}%"></i></div>

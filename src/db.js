@@ -110,11 +110,17 @@ function localBackend() {
     async exec(sql) { db.exec(sql); },
     // Node executa tudo numa única thread: como as operações são síncronas por baixo,
     // a transação inteira roda sem intercalar com outras requisições.
-    async tx(fn) {
-      db.exec('BEGIN');
-      try { const r = await fn(api); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }
+    // uma transação por vez (duas ao mesmo tempo davam "transaction within a transaction")
+    tx(fn) {
+      const run = txLock.then(async () => {
+        db.exec('BEGIN');
+        try { const r = await fn(api); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }
+      });
+      txLock = run.catch(() => {});
+      return run;
     },
   };
+  let txLock = Promise.resolve();
   return api;
 }
 

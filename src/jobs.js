@@ -21,14 +21,28 @@ function isQuiet(ms = Date.now()) {
 
 // Chamado quando uma participante envia perfis. Envia na hora ou guarda para as 7h.
 // opts.title / opts.url: usado pelo bot do WhatsApp (título = nome do grupo)
+// A fila da madrugada é lida e regravada; esta trava faz uma mudança por vez
+// (sem ela, dois envios ao mesmo tempo podiam apagar o aviso um do outro).
+let queueLock = Promise.resolve();
+function withQueueLock(fn) {
+  const run = queueLock.then(fn, fn);
+  queueLock = run.catch(() => {});
+  return run;
+}
+const readQueue = async () => {
+  const r = await D.get("SELECT value FROM settings WHERE key = 'quiet_queue'");
+  try { const q = JSON.parse((r && r.value) || '[]'); return Array.isArray(q) ? q : []; } catch { return []; }
+};
+
 async function adminNewProfiles(who, handles, opts = {}) {
   const s = await getSettings();
   const items = handles.map((h) => ({ who, handle: typeof h === 'string' ? h : h.handle, note: (h && h.note) || '', title: opts.title || '', url: opts.url || '', ...(opts.body !== undefined ? { body: opts.body } : {}) }));
   if (on(s.quiet_hours) && isQuiet()) {
-    let q = [];
-    try { q = JSON.parse(s.quiet_queue || '[]'); } catch { q = []; }
-    q.push(...items);
-    await setSetting('quiet_queue', JSON.stringify(q.slice(-500)));
+    await withQueueLock(async () => {
+      const q = await readQueue();
+      q.push(...items);
+      await setSetting('quiet_queue', JSON.stringify(q.slice(-500)));
+    });
     return;
   }
   await sendEach(items);
@@ -49,12 +63,15 @@ function sendEach(items) {
   return chain;
 }
 
-async function flushQuiet(s) {
-  let q = [];
-  try { q = JSON.parse(s.quiet_queue || '[]'); } catch { q = []; }
+async function flushQuiet() {
+  // lê a fila de novo dentro da trava: o que chegou agora há pouco não se perde
+  const q = await withQueueLock(async () => {
+    const list = await readQueue();
+    if (list.length) await setSetting('quiet_queue', '[]');
+    return list;
+  });
   if (!q.length) return;
-  await setSetting('quiet_queue', '[]');
-  await sendEach(q); // de manhã também chega uma por perfil
+  sendEach(q); // de manhã também chega uma por perfil (em fila, sem travar as outras tarefas)
 }
 
 async function dailySummary(rankingFn) {
@@ -129,7 +146,7 @@ async function tick(rankingFn, labelFn) {
     const s = await getSettings();
     const p = U.localParts(Date.now());
     const day = dateKey(p);
-    if (!isQuiet()) await flushQuiet(s);
+    if (!on(s.quiet_hours) || !isQuiet()) await flushQuiet();
     // Se o servidor acordar atrasado, manda só o último horário que já passou (nunca dois de uma vez)
     const nowMin = p.h * 60 + (p.min || 0);
     const slot = SUMMARY_SLOTS.reduce((acc, m, i) => (nowMin >= m ? i : acc), -1);

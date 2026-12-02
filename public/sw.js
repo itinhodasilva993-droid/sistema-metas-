@@ -1,6 +1,6 @@
 /* Service worker do Metas GR: deixa o site instalável, abre uma tela simples sem internet
    e mostra as notificações de perfis novos para avaliar. */
-const CACHE = 'metas-gr-v38';
+const CACHE = 'metas-gr-v39';
 const SHELL = ['/offline.html', '/css/style.css?v=20', '/img/logo-gr.png', '/img/icon-192.png'];
 
 self.addEventListener('install', (e) => {
@@ -42,8 +42,10 @@ self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   const url = (e.notification.data && e.notification.data.url) || '/admin';
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    // reaproveita a janela já aberta da mesma área (/admin para o ADM, /painel para a participante)
+    const area = '/' + (new URL(url, self.location.origin).pathname.split('/')[1] || '');
     for (const c of list) {
-      if (new URL(c.url).pathname.startsWith('/admin') && 'focus' in c) { c.navigate(url).catch(() => {}); return c.focus(); }
+      if (new URL(c.url).pathname.startsWith(area) && 'focus' in c) { c.navigate(url).catch(() => {}); return c.focus(); }
     }
     return self.clients.openWindow(url);
   }));

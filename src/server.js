@@ -755,13 +755,19 @@ app.use((err, req, res, next) => {
 if (require.main === module) {
   app.listen(PORT, () => console.log(`\n  🦅  Sistema de Metas rodando na porta ${PORT} (banco: ${D.kind})`));
   console.log('  Conectando ao banco de dados...');
-  ready().then(async () => {
+  // Se o banco demorar a responder na hora de ligar, tenta de novo a cada 30s.
+  // (Antes, uma falha aqui deixava as tarefas automáticas desligadas até o próximo deploy.)
+  const boot = () => ready().then(async () => {
     console.log('  ✔ Banco de dados conectado.');
     WA.ensureSchema().catch((e) => console.error('  ✖ Tabelas do WhatsApp:', e.message));
     if (await needsSetup()) console.log(`  Primeiro acesso: abra /setup para criar a conta ADM.\n`);
     Jobs.start(weeklyRanking, weekLabel);
     INF.start();
-  }).catch((e) => { console.error('  ✖ Falha ao conectar no banco de dados:', e && e.message ? e.message : e); });
+  }).catch((e) => {
+    console.error('  ✖ Falha ao conectar no banco de dados (tento de novo em 30s):', e && e.message ? e.message : e);
+    setTimeout(boot, 30000);
+  });
+  boot();
 }
 
 module.exports = app;

@@ -282,8 +282,10 @@ async function handleInner(body) {
         const site = await t.get('SELECT u.name FROM submissions s JOIN users u ON u.id = s.user_id WHERE s.handle = ?', p.handle);
         if (site) note = `Já está no site (enviado por ${site.name})`;
       }
-      await t.run(`INSERT INTO wa_profiles (group_id, handle, url, sender_name, sender_phone, message_id, created_at, repeated, repeat_note)
+      // OR IGNORE: se a Z-API mandar a mesma mensagem duas vezes ao mesmo tempo, a segunda é ignorada (antes dava erro 500)
+      const ins = await t.run(`INSERT OR IGNORE INTO wa_profiles (group_id, handle, url, sender_name, sender_phone, message_id, created_at, repeated, repeat_note)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, group.id, p.handle, p.url, senderName, m.senderPhone || null, msgId, at, note ? 1 : 0, note);
+      if (!ins.changes) continue;
       saved++; if (note) repeated++;
       notify.push({ handle: p.handle, note: note ? '(repetido)' : '' });
     }
