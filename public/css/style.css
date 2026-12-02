@@ -819,3 +819,15 @@ img, svg, video, canvas { max-width: 100%; }
 .inf-auto-use b { color: var(--gold-2); }
 .inf-leave { color: var(--wait); }
 .inf-wait { color: #9db8ff; }
+.g-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 1200px) { .g-5 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .g-5 { grid-template-columns: 1fr 1fr; } .g-5 .stat .v { font-size: 26px; } }
+.inf-r-n .v.eng-hi { color: var(--ok); }
+.inf-r-n .v.eng-mid { color: var(--gold-2); }
+.inf-r-n .v.eng-lo { color: var(--bad); }
+.inf-eng-s { font-size: 10px; color: var(--dim); white-space: nowrap; }
+@media (max-width: 900px) {
+  .inf-row { grid-template-columns: 1fr; }
+  .inf-r-nums { justify-content: space-between; gap: 10px; }
+  .inf-r-n { flex: 1 1 0; }
+}

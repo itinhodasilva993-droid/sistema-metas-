@@ -576,6 +576,7 @@
     $('#inf-stats').innerHTML = [
       ['Na aba agora', nf.format(t.profiles), 'troca a cada 2 dias, às 4h', '✅'],
       ['Com números', `${nf.format(t.withData)}`, t.followers ? `${fmtN(t.followers)} seguidores somados` : 'lance os números de cada perfil', '📊'],
+      ['Engajamento', t.engAvg != null ? String(t.engAvg).replace('.', ',') + '%' : '—', t.engCount ? `curtidas + comentários ÷ seguidores (${t.engCount} perfis)` : 'aparece depois da próxima busca', '💬'],
       ['Postando', nf.format(t.active), 'postaram nos últimos 7 dias', '🔥'],
       ['Parados', nf.format(t.stopped), 'sem post há mais de 14 dias', '💤'],
     ].map(([k, v, s, i]) => `<div class="card stat"><div class="ico">${i}</div><div class="k">${k}</div><div class="v gold-text">${v}</div><div class="s">${s}</div></div>`).join('');
@@ -595,6 +596,7 @@
             <div class="inf-r-post">${postingChip(p, d.today)}</div></div>
           <div class="inf-r-nums">
             <div class="inf-r-n"><span class="v gold-text">${fmtN(L.followers)}</span><span class="k">seguidores</span>${deltaPill(p.delta.followers, P.followers)}</div>
+            <div class="inf-r-n"><span class="v ${engCls(p.eng)}">${p.eng ? String(p.eng.rate).replace('.', ',') + '%' : '—'}</span><span class="k">engajamento</span>${p.eng ? `<span class="inf-eng-s">❤ ${fmtN(p.eng.likes)} · 💬 ${fmtN(p.eng.comments)} por post</span>` : ''}</div>
             <div class="inf-r-n"><span class="v">${fmtN(L.posts)}</span><span class="k">posts</span>${p.delta.posts ? `<span class="inf-d ${p.delta.posts > 0 ? 'up' : 'down'}">${p.delta.posts > 0 ? '+' : ''}${p.delta.posts} desde a 1ª busca</span>` : ''}</div>
           </div>
           <div class="inf-r-spark">${lineChart(p.series, 'followers', { w: 160, h: 46 })}</div>
@@ -609,6 +611,8 @@
     }
     A.pager($('#inf-pager'), d.page, d.pages, (pg) => { infState.page = pg; loadInflu(); });
   }
+  // taxa de engajamento: abaixo de 1% fraco, 1–3% bom, acima de 3% ótimo
+  const engCls = (e) => (!e ? '' : e.rate >= 3 ? 'eng-hi' : e.rate >= 1 ? 'eng-mid' : 'eng-lo');
   function leaveIn(ms) {
     const h = Math.max(0, Math.round((ms - Date.now()) / 3600000));
     return h < 1 ? 'em menos de 1h' : h === 1 ? 'em 1h' : `em ${h}h`;

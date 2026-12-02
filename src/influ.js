@@ -51,6 +51,9 @@ function ensureSchema() {
   if (!schemaReady) {
     schemaReady = (async () => {
       for (const s of SCHEMA) await D.run(s);
+      // colunas de engajamento (v35)
+      const cols = (await D.all('PRAGMA table_info(profile_stats)')).map((c) => c.name);
+      for (const c of ['avg_likes', 'avg_comments', 'eng_posts']) if (!cols.includes(c)) await D.run(`ALTER TABLE profile_stats ADD COLUMN ${c} INTEGER`);
       // uma vez só: traz os números lançados na primeira versão da aba (v30)
       const done = await D.get("SELECT value FROM settings WHERE key = 'influ_v31'");
       if (!done) {
@@ -130,7 +133,16 @@ function summarize(series, day0) {
   for (const s of series) if (s.last_post && (!lastPost || s.last_post > lastPost)) lastPost = s.last_post;
   let posting = 'unknown';
   if (lastPost) posting = lastPost >= shiftDay(day0, -7) ? 'active' : lastPost >= shiftDay(day0, -14) ? 'slow' : 'stopped';
-  return { last, prev, delta, lastPost, posting };
+  // engajamento do lançamento mais recente que tiver
+  let eng = null;
+  for (let k = series.length - 1; k >= 0; k--) {
+    const s = series[k];
+    if (s.avg_likes != null && s.followers) {
+      eng = { likes: s.avg_likes, comments: s.avg_comments || 0, posts: s.eng_posts || 0, rate: Math.round(((s.avg_likes + (s.avg_comments || 0)) / s.followers) * 10000) / 100 };
+      break;
+    }
+  }
+  return { last, prev, delta, lastPost, posting, eng };
 }
 
 async function overview(q = {}) {
@@ -164,6 +176,8 @@ async function overview(q = {}) {
     active: profiles.filter((p) => p.posting === 'active').length,
     stopped: profiles.filter((p) => p.posting === 'stopped').length,
     followers: profiles.reduce((a, p) => a + ((p.last && p.last.followers) || 0), 0),
+    engAvg: (() => { const e = profiles.filter((p) => p.eng); return e.length ? Math.round((e.reduce((a, p) => a + p.eng.rate, 0) / e.length) * 100) / 100 : null; })(),
+    engCount: profiles.filter((p) => p.eng).length,
   };
   const people = [...new Set(profiles.map((p) => p.who).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
 
@@ -179,6 +193,7 @@ async function overview(q = {}) {
   if (q.sort === 'followers') list.sort((a, b) => F(b) - F(a));
   else if (q.sort === 'growth') list.sort((a, b) => (b.delta.followers ?? -Infinity) - (a.delta.followers ?? -Infinity));
   else if (q.sort === 'lastpost') list.sort((a, b) => String(b.lastPost || '').localeCompare(String(a.lastPost || '')));
+  else if (q.sort === 'eng') list.sort((a, b) => (b.eng ? b.eng.rate : -1) - (a.eng ? a.eng.rate : -1));
   else if (q.sort === 'leaving') list.sort((a, b) => a.at - b.at);
   else list.sort((a, b) => b.at - a.at);
 
@@ -186,7 +201,7 @@ async function overview(q = {}) {
   const page = Math.min(pages, Math.max(1, parseInt(q.page, 10) || 1));
   const items = list.slice((page - 1) * PAGE, page * PAGE).map((p) => ({
     ...p,
-    series: (byH.get(p.handle.toLowerCase()) || []).map((s) => ({ id: s.id, day: s.day, followers: s.followers, following: s.following, posts: s.posts, last_post: s.last_post, story_views: s.story_views, profile_views: s.profile_views, note: s.note })),
+    series: (byH.get(p.handle.toLowerCase()) || []).map((s) => ({ id: s.id, day: s.day, followers: s.followers, following: s.following, posts: s.posts, last_post: s.last_post, avg_likes: s.avg_likes, avg_comments: s.avg_comments, story_views: s.story_views, profile_views: s.profile_views, note: s.note })),
   }));
   return { today: day0, totals, people, items, total: list.length, page, pages, auto: await autoInfo() };
 }
@@ -345,12 +360,17 @@ async function refreshAll(userId = null, list = null) {
         if (!Number.isNaN(t)) { const lp = U.localParts(t); const d = `${lp.y}-${pad(lp.m)}-${pad(lp.d)}`; if (!lastPost || d > lastPost) lastPost = d; }
       }
       if (it.followersCount == null && it.postsCount == null) continue;
+      // engajamento: média de curtidas e comentários dos últimos posts (curtidas ocultas vêm -1 e ficam de fora)
+      const posts = (it.latestPosts || []).filter((p) => p && Number(p.likesCount) >= 0);
+      const avg = (k) => (posts.length ? Math.round(posts.reduce((a, p) => a + (Number(p[k]) > 0 ? Number(p[k]) : 0), 0) / posts.length) : null);
+      const avgLikes = avg('likesCount'), avgComments = avg('commentsCount');
       // não apaga stories/visitas lançados à mão no mesmo dia
-      await D.run(`INSERT INTO profile_stats (handle, day, followers, following, posts, last_post, source, created_at, created_by)
-        VALUES (?, ?, ?, ?, ?, ?, 'apify', ?, ?)
+      await D.run(`INSERT INTO profile_stats (handle, day, followers, following, posts, last_post, avg_likes, avg_comments, eng_posts, source, created_at, created_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'apify', ?, ?)
         ON CONFLICT(handle, day) DO UPDATE SET followers = excluded.followers, following = excluded.following, posts = excluded.posts,
-          last_post = COALESCE(excluded.last_post, profile_stats.last_post), source = 'apify', created_at = excluded.created_at`,
-      h, day, it.followersCount ?? null, it.followsCount ?? null, it.postsCount ?? null, lastPost, Date.now(), userId);
+          last_post = COALESCE(excluded.last_post, profile_stats.last_post), avg_likes = excluded.avg_likes, avg_comments = excluded.avg_comments,
+          eng_posts = excluded.eng_posts, source = 'apify', created_at = excluded.created_at`,
+      h, day, it.followersCount ?? null, it.followsCount ?? null, it.postsCount ?? null, lastPost, avgLikes, avgComments, posts.length || null, Date.now(), userId);
       updated++;
     }
     const info = { at: Date.now(), ok: true, asked: handles.length, updated, private: priv, secs: Math.round((Date.now() - started) / 1000) };
