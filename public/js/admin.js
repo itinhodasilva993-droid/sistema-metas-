@@ -538,7 +538,7 @@
   }
   function lineChart(series, key, { w = 320, h = 70, axes = false } = {}) {
     const pts = series.filter((p) => p[key] != null);
-    if (pts.length < 2) return `<div class="inf-nochart">${pts.length ? 'Lance mais um dia para ver o gráfico' : 'Sem números ainda'}</div>`;
+    if (pts.length < 2) return `<div class="inf-nochart">${pts.length ? 'Gráfico depois da 2ª busca' : 'Buscando números...'}</div>`;
     const padL = axes ? 46 : 4, padR = 6, padT = 8, padB = axes ? 22 : 6;
     const vs = pts.map((p) => p[key]);
     let lo = Math.min(...vs), hi = Math.max(...vs);
@@ -574,7 +574,7 @@
     infState.data = d;
     const t = d.totals;
     $('#inf-stats').innerHTML = [
-      ['Perfis aprovados', nf.format(t.profiles), 'entram aqui sozinhos', '✅'],
+      ['Na aba agora', nf.format(t.profiles), 'cada perfil fica 2 dias', '✅'],
       ['Com números', `${nf.format(t.withData)}`, t.followers ? `${fmtN(t.followers)} seguidores somados` : 'lance os números de cada perfil', '📊'],
       ['Postando', nf.format(t.active), 'postaram nos últimos 7 dias', '🔥'],
       ['Parados', nf.format(t.stopped), 'sem post há mais de 14 dias', '💤'],
@@ -584,18 +584,18 @@
     sel.innerHTML = '<option value="">Todas as meninas</option>' + d.people.map((n) => `<option ${n === cur ? 'selected' : ''}>${esc(n)}</option>`).join('');
     const box = $('#inf-list');
     if (!d.items.length) {
-      box.innerHTML = `<div class="empty"><div class="e">📈</div>${t.profiles ? 'Nenhum perfil com esse filtro.' : 'Assim que você aprovar perfis na Avaliação (ou em Prospects), eles aparecem aqui.'}</div>`;
+      box.innerHTML = `<div class="empty"><div class="e">📈</div>${t.profiles ? 'Nenhum perfil com esse filtro.' : 'Nenhum perfil aprovado nos últimos 2 dias. Assim que você aprovar perfis na Avaliação (ou em Prospects), eles aparecem aqui.'}</div>`;
     } else {
       box.innerHTML = d.items.map((p, idx) => {
         const L = p.last || {}, P = p.prev || {};
         const src = p.source === 'whatsapp' ? `WhatsApp · ${esc(p.group || '')}` : p.source === 'manual' ? 'Adicionado à mão' : 'Site';
         return `<div class="inf-row" data-i="${idx}">
           <div class="inf-r-main"><div class="inf-r-h">${igLink(p.url, p.handle)}</div>
-            <div class="inf-r-sub">${esc(p.who || '—')} · ${src}${p.last ? ` · números de ${fmtDay(p.last.day)}` : ''}</div>
+            <div class="inf-r-sub">${esc(p.who || '—')} · ${src} · <span class="inf-leave">sai ${leaveIn(p.expiresAt)}</span></div>
             <div class="inf-r-post">${postingChip(p, d.today)}</div></div>
           <div class="inf-r-nums">
             <div class="inf-r-n"><span class="v gold-text">${fmtN(L.followers)}</span><span class="k">seguidores</span>${deltaPill(p.delta.followers, P.followers)}</div>
-            <div class="inf-r-n"><span class="v">${fmtN(L.posts)}</span><span class="k">posts</span>${p.delta.posts ? `<span class="inf-d ${p.delta.posts > 0 ? 'up' : 'down'}">${p.delta.posts > 0 ? '+' : ''}${p.delta.posts} na semana</span>` : ''}</div>
+            <div class="inf-r-n"><span class="v">${fmtN(L.posts)}</span><span class="k">posts</span>${p.delta.posts ? `<span class="inf-d ${p.delta.posts > 0 ? 'up' : 'down'}">${p.delta.posts > 0 ? '+' : ''}${p.delta.posts} desde a 1ª busca</span>` : ''}</div>
           </div>
           <div class="inf-r-spark">${lineChart(p.series, 'followers', { w: 160, h: 46 })}</div>
           <div class="inf-r-btns"><button class="btn btn-gold btn-sm" data-add>+ Números</button><button class="btn btn-ghost btn-sm" data-hist>Evolução</button></div>
@@ -609,6 +609,10 @@
     }
     A.pager($('#inf-pager'), d.page, d.pages, (pg) => { infState.page = pg; loadInflu(); });
   }
+  function leaveIn(ms) {
+    const h = Math.max(0, Math.round((ms - Date.now()) / 3600000));
+    return h < 1 ? 'em menos de 1h' : h === 1 ? 'em 1h' : `em ${h}h`;
+  }
   let infPoll = null;
   function renderInfAuto(a) {
     const box = $('#inf-auto');
@@ -616,15 +620,30 @@
     const L = a.last;
     let st;
     if (!a.enabled) st = '<span class="dot wait"></span>Desligada. Para os números virem sozinhos, crie a conta no Apify e coloque o <b>APIFY_TOKEN</b> no Render.';
-    else if (a.running) st = '<span class="dot wait"></span>Atualizando agora... pode levar alguns minutos.';
-    else if (!L) st = '<span class="dot on"></span>Ligada. Atualiza sozinha todo domingo às 9h.';
-    else if (L.ok) st = `<span class="dot on"></span>Última atualização ${fmtDate(L.at)}: ${L.updated} de ${L.asked} perfis${L.private ? ` (${L.private} privados)` : ''}. Próxima: domingo às 9h.`;
-    else st = `<span class="dot bad"></span>A última tentativa falhou (${fmtDate(L.at)}): ${esc(L.error)}`;
-    box.innerHTML = `<div class="inf-auto-row"><div><div class="tg-k">Atualização automática (Apify)</div><div class="inf-auto-st">${st}</div></div>
+    else if (a.running) st = '<span class="dot wait"></span>Buscando agora... pode levar alguns minutos.';
+    else if (L && !L.ok) st = `<span class="dot bad"></span>A última busca falhou (${fmtDate(L.at)}): ${esc(L.error)}`;
+    else st = `<span class="dot on"></span>Ligada. Cada perfil aprovado é buscado quando entra e de novo depois de 1 dia. Depois de 2 dias ele sai da aba sozinho.${L ? ` Última busca ${fmtDate(L.at)} (${L.updated} de ${L.asked}).` : ''}`;
+    const pct = a.limit ? Math.min(100, Math.round((a.used / a.limit) * 100)) : 0;
+    box.innerHTML = `<div class="inf-auto-row"><div style="flex:1 1 320px"><div class="tg-k">Atualização automática (Apify)</div><div class="inf-auto-st">${st}</div>
+      ${a.enabled ? `<div class="inf-auto-use"><div class="pbar ${pct >= 90 ? '' : 'green'}"><i style="width:${pct}%"></i></div>
+        <span>Este mês: <b>${nf.format(a.used || 0)}</b> de <b>${nf.format(a.limit)}</b> buscas (limite pra ficar no grátis, ~US$ ${((a.limit || 0) * 0.0026).toFixed(2).replace('.', ',')}) · <a href="#" id="inf-limit">mudar</a></span></div>` : ''}</div>
       ${a.enabled ? `<button class="btn btn-gold btn-sm" id="inf-refresh" ${a.running ? 'disabled' : ''}>Atualizar agora</button>` : ''}</div>`;
+    const lim = $('#inf-limit');
+    if (lim) lim.addEventListener('click', (e) => {
+      e.preventDefault();
+      modal(`<h2>Limite de buscas por mês</h2><p class="muted" style="margin-top:-6px">Quando chegar nesse número, o site para de buscar até o dia 1º. A conta grátis do Apify dá uns 1.900 perfis por mês (US$ 5).</p><div class="alert err" data-err></div>
+        <form data-f><div class="field"><label>Perfis por mês</label><input class="input" name="limit" type="number" min="0" max="100000" value="${a.limit}" required></div>
+        <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancelar</button><button class="btn btn-gold">Salvar</button></div></form>`, {
+        onOpen: (m, close) => m.querySelector('[data-f]').addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          try { await api('/api/admin/influ/limit', { method: 'PUT', body: { limit: ev.target.elements.limit.value } }); close(); toast('Limite salvo ✔', 'ok'); loadInflu(); }
+          catch (ex) { const er = m.querySelector('[data-err]'); er.textContent = ex.message; er.classList.add('show'); }
+        }),
+      });
+    });
     const b = $('#inf-refresh');
     if (b) b.addEventListener('click', async () => {
-      if (!(await confirmBox('Atualizar todos os perfis agora? Isso usa créditos do Apify (cerca de US$ 2,60 a cada 1.000 perfis).', 'Atualizar'))) return;
+      if (!(await confirmBox('Buscar de novo todos os perfis que estão na aba? Cada perfil conta 1 busca no limite do mês.', 'Atualizar'))) return;
       try { await api('/api/admin/influ/refresh', { method: 'POST' }); toast('Atualizando... os números aparecem em alguns minutos.', 'ok'); loadInflu(); } catch (e) { toast(e.message, 'err'); }
     });
     clearTimeout(infPoll);

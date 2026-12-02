@@ -707,6 +707,7 @@ app.post('/api/admin/influ/refresh', requireAdmin, async (req, res) => {
   INF.refreshAll(req.user.id); // roda em segundo plano (pode levar alguns minutos)
   res.json({ ok: true });
 });
+app.put('/api/admin/influ/limit', requireAdmin, async (req, res) => waSend(res, await INF.setLimit((req.body || {}).limit)));
 app.delete('/api/admin/influ/stats/:id', requireAdmin, async (req, res) => waSend(res, await INF.deleteStats(parseInt(req.params.id, 10))));
 
 app.use('/api', (req, res) => bad(res, 'Rota não encontrada.', 404));

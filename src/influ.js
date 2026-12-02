@@ -41,6 +41,8 @@ const SCHEMA = [
 ];
 const NUMS = ['followers', 'following', 'posts', 'story_views', 'profile_views'];
 const PAGE = 30;
+const WINDOW_MS = 48 * 3600000; // cada perfil fica 2 dias na aba
+const SECOND_MS = 24 * 3600000;  // 2ª busca depois de 1 dia (para ver a movimentação)
 
 let schemaReady = null;
 function ensureSchema() {
@@ -117,9 +119,7 @@ function summarize(series, day0) {
   const last = series[series.length - 1] || null;
   let prev = null;
   if (last) {
-    const ref = shiftDay(last.day, -7);
-    for (let k = series.length - 2; k >= 0; k--) { if (series[k].day <= ref) { prev = series[k]; break; } }
-    if (!prev && series.length > 1) prev = series[0];
+    if (series.length > 1) prev = series[series.length - 2];
   }
   const delta = {};
   for (const m of NUMS) delta[m] = last && prev && last[m] != null && prev[m] != null ? last[m] - prev[m] : null;
@@ -134,7 +134,10 @@ function summarize(series, day0) {
 async function overview(q = {}) {
   await ensureSchema();
   const day0 = today();
-  const profiles = await allProfiles();
+  const now = Date.now();
+  // rodízio: só os perfis aprovados nas últimas 48h ficam na aba
+  const profiles = (await allProfiles()).filter((p) => p.at >= now - WINDOW_MS);
+  for (const p of profiles) p.expiresAt = p.at + WINDOW_MS;
   const rows = await D.all('SELECT * FROM profile_stats WHERE day >= ? ORDER BY day', shiftDay(day0, -400));
   const byH = new Map();
   for (const r of rows) {
@@ -142,7 +145,11 @@ async function overview(q = {}) {
     if (!byH.has(k)) byH.set(k, []);
     byH.get(k).push(r);
   }
-  for (const p of profiles) Object.assign(p, summarize(byH.get(p.handle.toLowerCase()) || [], day0));
+  for (const p of profiles) {
+    const ser = (byH.get(p.handle.toLowerCase()) || []).filter((r) => r.source !== 'apify' || r.created_at >= p.at - 3600000);
+    byH.set(p.handle.toLowerCase(), ser);
+    Object.assign(p, summarize(ser, day0));
+  }
 
   const totals = {
     profiles: profiles.length,
@@ -165,6 +172,7 @@ async function overview(q = {}) {
   if (q.sort === 'followers') list.sort((a, b) => F(b) - F(a));
   else if (q.sort === 'growth') list.sort((a, b) => (b.delta.followers ?? -Infinity) - (a.delta.followers ?? -Infinity));
   else if (q.sort === 'lastpost') list.sort((a, b) => String(b.lastPost || '').localeCompare(String(a.lastPost || '')));
+  else if (q.sort === 'leaving') list.sort((a, b) => a.at - b.at);
   else list.sort((a, b) => b.at - a.at);
 
   const pages = Math.max(1, Math.ceil(list.length / PAGE));
@@ -228,18 +236,55 @@ async function deleteStats(id) {
 
 
 // ---------------- Atualização automática (Apify) ----------------
-// Só funciona com APIFY_TOKEN no Render. Roda todo domingo (a partir das 9h) e pelo botão "Atualizar agora".
+// Só funciona com APIFY_TOKEN no Render. Rodízio: cada perfil aprovado é buscado ao entrar e de novo depois de 1 dia;
+// some da aba depois de 2 dias. Trava mensal (influ_month_limit) para não passar do crédito grátis.
 // Usa o robô público "apify/instagram-profile-scraper": seguidores, seguindo, posts e datas dos últimos posts.
 const APIFY_ACTOR = process.env.APIFY_ACTOR || 'apify~instagram-profile-scraper';
-const AUTO_WD = 7, AUTO_HOUR = 9;
 let running = false;
 const getS = async (k) => { const r = await D.get('SELECT value FROM settings WHERE key = ?', k); return r ? r.value : null; };
 const setS = (k, v) => D.run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', k, String(v));
 
+const monthKey = () => today().slice(0, 7);
+async function monthUsage() {
+  let u = null;
+  try { u = JSON.parse((await getS('influ_month')) || 'null'); } catch { /* */ }
+  if (!u || u.m !== monthKey()) u = { m: monthKey(), n: 0 };
+  const limit = parseInt(await getS('influ_month_limit'), 10) || 1800;
+  return { used: u.n, limit };
+}
+async function addUsage(n) {
+  const u = await monthUsage();
+  await setS('influ_month', JSON.stringify({ m: monthKey(), n: u.used + n }));
+}
+async function setLimit(v) {
+  const n = parseInt(v, 10);
+  if (!Number.isFinite(n) || n < 0 || n > 100000) return { error: 'Limite inválido.' };
+  await setS('influ_month_limit', n);
+  return { ok: true };
+}
+
 async function autoInfo() {
   let last = null;
   try { last = JSON.parse((await getS('influ_auto_info')) || 'null'); } catch { /* */ }
-  return { enabled: !!process.env.APIFY_TOKEN, running, last };
+  return { enabled: !!process.env.APIFY_TOKEN, running, last, ...(await monthUsage()) };
+}
+
+// Perfis na janela de 2 dias que precisam de busca: 1ª (assim que entram) ou 2ª (depois de 1 dia)
+async function pendingHandles() {
+  await ensureSchema();
+  const now = Date.now();
+  const win = (await allProfiles()).filter((p) => p.at >= now - WINDOW_MS);
+  if (!win.length) return { first: [], second: [] };
+  const rows = await D.all("SELECT handle, created_at FROM profile_stats WHERE source = 'apify' AND created_at >= ?", now - WINDOW_MS - 3600000);
+  const by = new Map();
+  for (const r of rows) { const k = r.handle.toLowerCase(); if (!by.has(k)) by.set(k, []); by.get(k).push(r.created_at); }
+  const first = [], second = [];
+  for (const p of win) {
+    const ts = (by.get(p.handle.toLowerCase()) || []).filter((t) => t >= p.at - 3600000).sort();
+    if (!ts.length) first.push(p.handle.toLowerCase());
+    else if (ts.length === 1 && now - ts[0] >= SECOND_MS) second.push(p.handle.toLowerCase());
+  }
+  return { first: [...new Set(first)], second: [...new Set(second)] };
 }
 
 async function apify(path, opts = {}) {
@@ -258,15 +303,23 @@ async function apify(path, opts = {}) {
   return j;
 }
 
-async function refreshAll(userId = null) {
+async function refreshAll(userId = null, list = null) {
   if (!process.env.APIFY_TOKEN) return { error: 'Falta colocar o APIFY_TOKEN no Render.' };
   if (running) return { error: 'Já está atualizando. Aguarde alguns minutos.' };
   running = true;
   const started = Date.now();
   try {
     await ensureSchema();
-    const handles = [...new Set((await allProfiles()).map((p) => p.handle.toLowerCase()))];
-    if (!handles.length) return { ok: true, updated: 0 };
+    let handles = list;
+    if (!handles) {
+      const now = Date.now();
+      handles = [...new Set((await allProfiles()).filter((p) => p.at >= now - WINDOW_MS).map((p) => p.handle.toLowerCase()))];
+    }
+    if (!handles.length) return { ok: true, updated: 0, asked: 0 };
+    const usage = await monthUsage();
+    const room = usage.limit - usage.used;
+    if (room <= 0) throw new Error(`Chegou no limite do mês (${usage.limit} perfis). Volta a buscar no dia 1º, ou aumente o limite.`);
+    if (handles.length > room) handles = handles.slice(0, room);
     const run = await apify(`/acts/${APIFY_ACTOR}/runs`, { method: 'POST', body: { usernames: handles } });
     const runId = run.data.id;
     let st = run.data;
@@ -278,6 +331,7 @@ async function refreshAll(userId = null) {
     }
     if (st.status !== 'SUCCEEDED') throw new Error(`O robô do Apify terminou com status ${st.status}.`);
     const items = await apify(`/datasets/${st.defaultDatasetId}/items?clean=true&format=json`);
+    await addUsage(handles.length);
     const day = today();
     let updated = 0, priv = 0;
     for (const it of Array.isArray(items) ? items : []) {
@@ -312,14 +366,14 @@ async function refreshAll(userId = null) {
 async function autoTick() {
   if (!process.env.APIFY_TOKEN || running) return;
   try {
-    const p = U.localParts(Date.now());
-    if (p.wd !== AUTO_WD || p.h < AUTO_HOUR) return;
-    const day = today();
-    if ((await getS('influ_auto_day')) === day) return;
-    await setS('influ_auto_day', day);
-    await refreshAll();
+    const { first, second } = await pendingHandles();
+    const list = [...first, ...second];
+    if (!list.length) return;
+    const usage = await monthUsage();
+    if (usage.used >= usage.limit) return;
+    await refreshAll(null, list);
   } catch (e) { console.error('✖ Margem das influ (agenda):', e.message); }
 }
-function start() { setInterval(autoTick, 10 * 60000).unref(); setTimeout(autoTick, 60000).unref(); }
+function start() { setInterval(autoTick, 15 * 60000).unref(); setTimeout(autoTick, 60000).unref(); }
 
-module.exports = { overview, addProfile, removeManual, saveStats, deleteStats, num, refreshAll, autoInfo, start };
+module.exports = { overview, addProfile, removeManual, saveStats, deleteStats, num, refreshAll, autoInfo, setLimit, start, pendingHandles };
