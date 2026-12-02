@@ -31,7 +31,7 @@
     $('#m-week').textContent = d.week.label;
     A.ring($('#m-ring'), d.approved, d.goal);
     const hit = d.approved >= d.goal;
-    $('#m-big').innerHTML = hit ? '<span class="gold-text">Meta batida! 🏆</span>' : `Faltam <span class="gold-text">${d.remaining}</span> perfis`;
+    $('#m-big').innerHTML = hit ? '<span class="gold-text">Meta batida</span>' : `Faltam <span class="gold-text">${d.remaining}</span> perfis`;
     $('#m-sub').textContent = hit
       ? 'Parabéns! Continue enviando para conquistar as metas extras.'
       : `Sua meta é de ${d.goal} perfis aprovados até domingo.`;
@@ -40,7 +40,7 @@
       <span class="chip">Total aprovado <b>${d.totalApproved}</b></span>`;
     $('#m-message').textContent = d.message || 'Sem recados por enquanto.';
     const medals = ['🥈', '🥇', '💎', '👑', '🔥'];
-    $('#m-tiers').innerHTML = d.tiers.length ? d.tiers.map((t, i) => `<div class="tier ${t.hit ? 'hit' : ''}"><div class="medal">${medals[i] || '★'}</div>
+    $('#m-tiers').innerHTML = d.tiers.length ? d.tiers.map((t, i) => `<div class="tier ${t.hit ? 'hit' : ''}"><div class="medal">${A.ic('award')}</div>
       <div class="info"><b>${esc(t.name)} · ${t.target}</b><span>${esc(t.reward || '')}${t.hit ? ' · conquistada!' : ` · faltam ${Math.max(0, t.target - d.approved)}`}</span>
       <div class="pbar ${t.hit ? 'done' : ''}" style="height:5px;margin-top:6px"><i style="width:${Math.min(100, (d.approved / t.target) * 100)}%"></i></div></div></div>`).join('')
       : '<p class="dim">Nenhuma meta extra nesta semana.</p>';
@@ -49,7 +49,7 @@
     $('#m-top').innerHTML = '';
     A.renderRanking(null, $('#m-top'), d.ranking.slice(0, 3).concat(d.ranking.slice(3).filter((r) => r.me)));
     A.bars($('#m-days'), d.days, { total: 'count' });
-    $('#m-history').innerHTML = d.history.map((h) => `<div class="tier ${h.hit ? 'hit' : ''}" style="padding:8px 0"><div class="medal" style="width:34px;height:34px;font-size:15px">${h.hit ? '🏆' : '✦'}</div>
+    $('#m-history').innerHTML = d.history.map((h) => `<div class="tier ${h.hit ? 'hit' : ''}" style="padding:8px 0"><div class="medal" style="width:34px;height:34px;font-size:15px">${A.ic(h.hit ? 'trophy' : 'history')}</div>
       <div class="info"><b>${esc(h.label)}</b><span>${h.approved} aprovados</span></div></div>`).join('');
 
     A.renderHighlights($('#m-hl'), d.highlights, d.user.id);
@@ -60,13 +60,13 @@
       const won = l && [l.champion, l.first].some((p) => p && p.id === d.user.id);
       if (won && !localStorage.getItem(key)) {
         localStorage.setItem(key, '1'); A.celebrate();
-        toast(l.champion && l.champion.id === d.user.id ? 'Você foi a campeã da semana passada! 👑' : 'Você bateu a meta primeiro na semana passada! ⚡', 'ok');
+        toast(l.champion && l.champion.id === d.user.id ? 'Você foi a campeã da semana passada!' : 'Você bateu a meta primeiro na semana passada!', 'ok');
       }
     } catch { /* sem storage */ }
     // Comemoração: só uma vez por semana ao bater a meta
     try {
       const key = 'celebrated-' + d.week.start;
-      if (hit && !localStorage.getItem(key)) { localStorage.setItem(key, '1'); A.celebrate(); toast('Meta da semana batida! 🏆✨', 'ok'); }
+      if (hit && !localStorage.getItem(key)) { localStorage.setItem(key, '1'); A.celebrate(); toast('Meta da semana batida!', 'ok'); }
     } catch { /* sem storage */ }
   }
 
@@ -90,7 +90,7 @@
         // mantém só os que falharam no campo, para corrigir
         ta.value = r.results.filter((x) => !x.ok).map((x) => x.input).join('\n');
         count();
-        if (r.added) toast(`${r.added} perfil(is) enviado(s)! ✨`, 'ok');
+        if (r.added) toast(`${r.added} perfil(is) enviado(s)!`, 'ok');
         else toast('Nenhum perfil novo enviado.', 'err');
         refreshBadge();
       } catch (ex) { toast(ex.message, 'err'); }
@@ -110,7 +110,7 @@
     $('#e-list').innerHTML = d.items.length ? d.items.map((s) => `<tr>
       <td>${igLink(s.url, s.handle)}</td><td class="dim">${fmtDate(s.created_at)}</td><td>${statusPill(s.status)}</td>
       <td class="dim">${esc(s.note || '')}</td></tr>`).join('')
-      : '<tr><td colspan="4"><div class="empty"><div class="e">📭</div>Nada por aqui ainda. <a href="#enviar" data-go="enviar">Enviar perfis</a></div></td></tr>';
+      : `<tr><td colspan="4"><div class="empty"><div class="e">${A.ic('inbox')}</div>Nada por aqui ainda. <a href="#enviar" data-go="enviar">Enviar perfis</a></div></td></tr>`;
     A.pager($('#e-pager'), d.page, d.pages, (p) => { eState.page = p; loadSubs(); });
   }
 

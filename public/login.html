@@ -14,8 +14,9 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@1,600;1,700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/css/style.css?v=39">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700&family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/style.css?v=40">
+<link rel="stylesheet" href="/css/refine.css?v=40">
 </head>
 <body class="lx-page">
 <!-- Abertura: o GR é desenhado, ganha cor e dá zoom para revelar o login -->
@@ -33,11 +34,25 @@
   <button type="button" class="intro-skip">Pular</button>
 </div>
 
-<main class="lx">
+<main class="lx lx2">
+  <aside class="lx-art">
+    <img class="lx-art-logo" src="/img/logo-gr.png" alt="GR">
+    <div class="lx-art-body">
+      <p class="lx-kicker">Painel de metas da equipe GR</p>
+      <h2>Sua meta da semana, perfil por perfil.</h2>
+      <p>Envie os perfis do Instagram, acompanhe a avaliação e veja sua posição no ranking da equipe.</p>
+      <ul class="lx-facts">
+        <li><b>140</b><span>perfis por semana</span></li>
+        <li><b>Seg a dom</b><span>fechamento semanal</span></li>
+        <li><b>Ao vivo</b><span>ranking da equipe</span></li>
+      </ul>
+    </div>
+  </aside>
+  <div class="lx-col">
   <header class="lx-top">
     <div class="lx-brand"><img src="/img/logo-gr.png" alt=""><span>Metas <b>GR</b></span></div>
-    <h1 class="lx-title">Bem-vinda de volta.</h1>
-    <p class="lx-sub">Continue de onde parou: seus perfis e sua meta estão te esperando.</p>
+    <h1 class="lx-title">Entrar na sua conta</h1>
+    <p class="lx-sub">Use o usuário e a senha que o ADM criou para você.</p>
   </header>
 
   <section class="auth-card lx-sheet">
@@ -51,13 +66,15 @@
       <div class="alert err" id="err"></div>
       <form id="login-form" autocomplete="on" novalidate>
         <div class="lx-field">
+          <span class="lx-label">Usuário</span>
           <label class="lx-input"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Zm0 2c-4.4 0-8 2.2-8 5v1h16v-1c0-2.8-3.6-5-8-5Z"/></svg>
-            <input id="username" name="username" placeholder="Usuário" autocomplete="username" autocapitalize="none" aria-label="Usuário"></label>
+            <input id="username" name="username" placeholder="seu.usuario" autocomplete="username" autocapitalize="none" aria-label="Usuário"></label>
           <div class="lx-hint">Digite seu usuário.</div>
         </div>
         <div class="lx-field">
+          <span class="lx-label">Senha</span>
           <label class="lx-input"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 9h-1V7a4 4 0 0 0-8 0v2H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2Zm-7-2a2 2 0 1 1 4 0v2h-4V7Z"/></svg>
-            <input id="password" name="password" type="password" placeholder="Senha" autocomplete="current-password" aria-label="Senha">
+            <input id="password" name="password" type="password" placeholder="••••••••" autocomplete="current-password" aria-label="Senha">
             <button type="button" class="lx-eye" aria-label="Mostrar senha"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5C6.5 5 2.7 9.4 1.5 12c1.2 2.6 5 7 10.5 7s9.3-4.4 10.5-7C21.3 9.4 17.5 5 12 5Zm0 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8Z"/></svg></button></label>
           <div class="lx-hint">Digite sua senha.</div>
           <div class="lx-caps" hidden>⚠ Caps Lock ligado: a senha diferencia maiúsculas.</div>
@@ -72,20 +89,20 @@
       <button type="button" class="btn btn-gold btn-block lx-btn" data-seg-go="entrar">Voltar para entrar</button>
     </div>
 
-    <div class="lx-or"><span>ou continue com</span></div>
+    <div class="lx-or"><span>outras opções</span></div>
     <div class="lx-alts">
       <a class="lx-alt" href="/recuperar-adm"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14a3 3 0 1 1 0-6 3 3 0 0 1 0 6Zm5.6-4A6 6 0 1 0 12.6 14H15v3h3v-3h2v-4h-7.4Z"/></svg>Sou o ADM</a>
       <button type="button" class="lx-alt" data-install-app><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 1H7a2 2 0 0 0-2 2v18a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V3a2 2 0 0 0-2-2Zm-5 21a1.3 1.3 0 1 1 0-2.6 1.3 1.3 0 0 1 0 2.6ZM17 18H7V4h10v14Z"/></svg>Instalar app</button>
     </div>
     <p class="lx-foot">Ainda não tem conta? <b>Peça ao ADM</b></p>
   </section>
+  </div>
 </main>
-<script src="/js/common.js?v=39"></script>
-<script src="/js/pwa.js?v=39"></script>
-<script src="/js/auth.js?v=39"></script>
-<script src="/js/login-fx.js?v=39"></script>
-<script src="/js/vendor/motion.min.js?v=39"></script>
-<script src="/js/login-page.js?v=39"></script>
-<script src="/js/login-music.js?v=39"></script>
+<script src="/js/common.js?v=40"></script>
+<script src="/js/pwa.js?v=40"></script>
+<script src="/js/auth.js?v=40"></script>
+<script src="/js/vendor/motion.min.js?v=40"></script>
+<script src="/js/login-page.js?v=40"></script>
+<script src="/js/login-music.js?v=40"></script>
 </body>
 </html>

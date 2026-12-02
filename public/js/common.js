@@ -199,10 +199,10 @@
   }
 
   async function copy(text) {
-    try { await navigator.clipboard.writeText(text); toast('Copiado! ✨', 'ok'); }
+    try { await navigator.clipboard.writeText(text); toast('Copiado!', 'ok'); }
     catch {
       const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
-      try { document.execCommand('copy'); toast('Copiado! ✨', 'ok'); } catch { toast('Não foi possível copiar.', 'err'); }
+      try { document.execCommand('copy'); toast('Copiado!', 'ok'); } catch { toast('Não foi possível copiar.', 'err'); }
       ta.remove();
     }
   }
@@ -212,7 +212,7 @@
   const initials = (name) => String(name || '?').trim().split(/\s+/).slice(0, 2).map((p) => p[0]).join('').toUpperCase();
   const STATUS = { pending: 'Em avaliação', approved: 'Aprovado', rejected: 'Recusado' };
   const statusPill = (s) => `<span class="status ${s}">${STATUS[s] || s}</span>`;
-  const igLink = (url, handle) => `<a class="ig-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer"><span class="ig">◎</span><span class="h">@${esc(handle)}</span></a>`;
+  const igLink = (url, handle) => `<a class="ig-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer"><span class="ig">${IG_GLYPH}</span><span class="h">@${esc(handle)}</span></a>`;
 
   function ring(el, value, goal) {
     const r = 92, C = 2 * Math.PI * r;
@@ -284,6 +284,34 @@
   }
 
 
+
+  // ---------- Ícones (traço fino, no lugar dos emojis) ----------
+  const ICONS = {
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    trophy: '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/>',
+    target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+    phone: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>',
+    users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/>',
+    chart: '<path d="M3 3v18h18"/><path d="M7 15v2M11 11v6M15 7v10M19 12v5"/>',
+    message: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 21l1.9-5.4A8 8 0 1 1 21 12Z"/>',
+    flame: '<path d="M12 22c4 0 7-2.7 7-6.6 0-3.4-2.2-5.8-4-7.9-.5 2-1.6 3.2-3 3.5.4-3.1-.9-6.2-3.5-8C8.8 6.5 5 9.2 5 15.4 5 19.3 8 22 12 22Z"/>',
+    moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"/>',
+    crown: '<path d="m3 8 4.5 4L12 5l4.5 7L21 8l-2 11H5L3 8Z"/>',
+    bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/>',
+    award: '<circle cx="12" cy="9" r="6"/><path d="m8.5 14-1.5 8 5-3 5 3-1.5-8"/>',
+    inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6l3.5-7Z"/>',
+    sparkle: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
+    history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
+  };
+  const EMOJI = { '⏳': 'clock', '✔': 'check', '✅': 'check', '🏆': 'trophy', '★': 'target', '📲': 'phone', '👥': 'users', '📊': 'chart', '💬': 'message', '🔥': 'flame', '💤': 'moon', '👑': 'crown', '⚡': 'bolt', '🥇': 'award', '🥈': 'award', '🥉': 'award', '💎': 'award', '🏛': 'history', '📭': 'inbox', '✨': 'sparkle', '✦': 'sparkle' };
+  function ic(name, cls = '') {
+    const k = ICONS[name] ? name : EMOJI[name];
+    if (!k) return esc(name);
+    return `<svg class="i ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[k]}</svg>`;
+  }
+  const IG_GLYPH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>';
+
   // ---------- Destaque semanal ----------
   const hlWhen = (ms) => new Intl.DateTimeFormat('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(ms);
   function renderHighlights(el, h, meId = null) {
@@ -295,29 +323,29 @@
       ${p ? `<div class="avatar hl-av">${esc(initials(p.name))}</div><b class="hl-name">${esc(p.name)}${you(p)}</b><div class="hl-line">${line}</div>`
         : `<div class="hl-line">${line}</div>`}</div>`;
     const lastHtml = `<div class="hl-spots">
-      ${spot('👑', 'Campeã da semana', last.champion, last.champion ? `<b class="gold-text">${last.champion.approved}</b> perfis aprovados` : 'Ninguém teve aprovado na semana passada.')}
-      ${spot('⚡', 'Bateu a meta primeiro', last.first, last.first ? `Completou os ${last.first.goal} · ${esc(hlWhen(last.first.at))}` : 'Ninguém bateu a meta na semana passada.')}
+      ${spot(ic('crown'), 'Campeã da semana', last.champion, last.champion ? `<b class="gold-text">${last.champion.approved}</b> perfis aprovados` : 'Ninguém teve aprovado na semana passada.')}
+      ${spot(ic('bolt'), 'Bateu a meta primeiro', last.first, last.first ? `Completou os ${last.first.goal} · ${esc(hlWhen(last.first.at))}` : 'Ninguém bateu a meta na semana passada.')}
     </div>`;
     const live = `<div class="hl-live"><span class="hl-dot"></span><b>Esta semana:</b>
-      <span>👑 ${cur.champion ? `liderando agora <b>${esc(cur.champion.name)}</b>${you(cur.champion)} com ${cur.champion.approved}` : 'ninguém na frente ainda'}</span>
-      <span>⚡ ${cur.first ? `primeira a bater a meta: <b>${esc(cur.first.name)}</b>${you(cur.first)}` : 'ninguém bateu a meta ainda, pode ser você!'}</span></div>`;
-    const fame = h.history.length ? `<details class="hl-fame"><summary>🏛 Hall da fama (últimas semanas)</summary><ul>
-      ${h.history.map((w) => `<li><span class="dim">${esc(w.label)}</span><span>👑 <b>${esc(w.champion.name)}</b> · ${w.champion.approved}</span>
-        <span>⚡ ${w.first ? esc(w.first.name) : '<span class="dim">ninguém</span>'}</span></li>`).join('')}</ul></details>` : '';
-    el.innerHTML = `<h3>👑 Destaque semanal <span class="dim hl-week">Semana passada · ${esc(last.label)}</span></h3>${lastHtml}${live}${fame}`;
+      <span>${ic('crown')} ${cur.champion ? `liderando agora <b>${esc(cur.champion.name)}</b>${you(cur.champion)} com ${cur.champion.approved}` : 'ninguém na frente ainda'}</span>
+      <span>${ic('bolt')} ${cur.first ? `primeira a bater a meta: <b>${esc(cur.first.name)}</b>${you(cur.first)}` : 'ninguém bateu a meta ainda, pode ser você!'}</span></div>`;
+    const fame = h.history.length ? `<details class="hl-fame"><summary>${ic('history')} Hall da fama (últimas semanas)</summary><ul>
+      ${h.history.map((w) => `<li><span class="dim">${esc(w.label)}</span><span>${ic('crown')} <b>${esc(w.champion.name)}</b> · ${w.champion.approved}</span>
+        <span>${ic('bolt')} ${w.first ? esc(w.first.name) : '<span class="dim">ninguém</span>'}</span></li>`).join('')}</ul></details>` : '';
+    el.innerHTML = `<h3>Destaque semanal <span class="dim hl-week">Semana passada · ${esc(last.label)}</span></h3>${lastHtml}${live}${fame}`;
   }
 
   // ---------- Ranking (pódio + lista) ----------
   function renderRanking(podiumEl, listEl, ranking, { details = false } = {}) {
     if (!ranking.length) {
       if (podiumEl) podiumEl.innerHTML = '';
-      listEl.innerHTML = '<div class="empty"><div class="e">🏆</div>Nenhuma participante ainda.</div>';
+      listEl.innerHTML = `<div class="empty"><div class="e">${ic('trophy')}</div>Nenhuma participante ainda.</div>`;
       return;
     }
     if (podiumEl) {
       const top = ranking.slice(0, 3);
       const order = [top[1], top[0], top[2]];
-      const crowns = ['🥈', '👑', '🥉'];
+      const crowns = [ic('award'), ic('crown'), ic('award')];
       podiumEl.innerHTML = order.map((r, i) => r ? `<div class="pod ${i === 1 ? 'first' : ''}">
         <div class="crown">${crowns[i]}</div><div class="avatar">${esc(initials(r.name))}</div>
         <b>${esc(r.name)}</b><div class="n gold-text">${r.approved}</div><div class="dim" style="font-size:12px">aprovados</div></div>` : '<div></div>').join('');
@@ -329,7 +357,7 @@
     const p = r.position <= 3 ? 'p' + r.position : '';
     return `<li class="rank-item ${r.me ? 'me' : ''}">
       <div class="rank-pos ${p}">${r.position}</div>
-      <div class="rank-mid"><div class="rank-name"><span class="rn">${esc(r.name)}</span> ${r.me ? '<small>(você)</small>' : ''} ${r.hit ? '<span title="Meta batida">🏆</span>' : ''}</div>
+      <div class="rank-mid"><div class="rank-name"><span class="rn">${esc(r.name)}</span> ${r.me ? '<small>(você)</small>' : ''} ${r.hit ? `<span class="hit-ic" title="Meta batida">${ic('trophy')}</span>` : ''}</div>
         ${details ? `<div class="rank-det">${r.pending || 0} em avaliação · ${r.rejected || 0} recusados</div>` : ''}
         <div class="pbar ${r.hit ? 'done' : ''}"><i style="width:${r.percent}%"></i></div></div>
       <div class="rank-score">${r.approved}<small>de ${r.goal}</small></div></li>`;
@@ -370,7 +398,7 @@
 
   const debounce = (fn, ms = 300) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
-  window.App = { api, esc, eagleSVG, mountEagles, sparkles, celebrate, toast, modal, confirmBox, copy, fmtDate, initials, statusPill, igLink, ring, countUp, setupTabs, logout, passwordModal, STATUS, renderRanking, renderHighlights, bars, pager, initShell, debounce };
+  window.App = { ic, IG_GLYPH, api, esc, eagleSVG, mountEagles, sparkles, celebrate, toast, modal, confirmBox, copy, fmtDate, initials, statusPill, igLink, ring, countUp, setupTabs, logout, passwordModal, STATUS, renderRanking, renderHighlights, bars, pager, initShell, debounce };
 
-  document.addEventListener('DOMContentLoaded', () => { mountEagles(); sparkles(); });
+  document.addEventListener('DOMContentLoaded', () => { mountEagles(); });
 })();

@@ -123,7 +123,7 @@
   }
 
   async function pushMenu() {
-    App.modal(`<h2>Notificações ativadas ✅</h2>
+    App.modal(`<h2>Notificações ativadas</h2>
       <p class="muted">${location.pathname.startsWith('/admin') ? 'Este aparelho recebe um aviso sempre que uma participante enviar um perfil para avaliação.' : 'Este aparelho recebe um aviso quando seus perfis forem aprovados ou reprovados.'}</p>
       <div class="foot"><button class="btn btn-ghost" data-off>Desativar neste aparelho</button><button class="btn btn-gold" data-test>Enviar teste</button></div>`, {
       onOpen: (m, close) => {
@@ -150,7 +150,7 @@
       const sub = await currentSub().catch(() => null);
       const on = !!sub && pushSupported() && Notification.permission === 'granted';
       btnN.classList.toggle('on', on);
-      btnN.innerHTML = on ? '🔔 Notificações ativadas' : '🔔 Ativar notificações';
+      btnN.innerHTML = on ? '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg> Notificações ativadas' : '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg> Ativar notificações';
       btnN.dataset.on = on ? '1' : '';
     }
     bar.hidden = btnI.hidden && !btnN;
@@ -161,8 +161,8 @@
     if (!body.hasAttribute('data-app-bar')) return;
     bar = document.createElement('div');
     bar.className = 'app-bar';
-    bar.innerHTML = `<button type="button" class="btn btn-ghost btn-sm" data-install>📲 Instalar app</button>
-      ${body.hasAttribute('data-push') ? '<button type="button" class="btn btn-gold btn-sm" data-notif>🔔 Ativar notificações</button>' : ''}`;
+    bar.innerHTML = `<button type="button" class="btn btn-ghost btn-sm" data-install><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/></svg> Instalar app</button>
+      ${body.hasAttribute('data-push') ? '<button type="button" class="btn btn-gold btn-sm" data-notif><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg> Ativar notificações</button>' : ''}`;
     const tabs = document.querySelector('.tabs');
     if (tabs) tabs.after(bar); else body.prepend(bar);
     bar.querySelector('[data-install]').addEventListener('click', install);

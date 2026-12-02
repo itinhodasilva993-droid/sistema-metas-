@@ -80,12 +80,12 @@
       ['Aprovados', t.approved, `de ${t.sent} enviados`, '✔', ''],
       ['Meta batida', `${d.hitCount}/${d.members}`, `meta: ${d.goal} perfis`, '🏆', ''],
       ['Aprovação', rate + '%', `${t.rejected} recusados`, '★', ''],
-    ].map(([k, v, s, i, go]) => `<div class="card stat${go ? ' clickable' : ''}"${go ? ` data-go="${go}"` : ''}><div class="ico">${i}</div><div class="k">${k}</div><div class="v gold-text">${v}</div><div class="s">${s}</div></div>`).join('');
+    ].map(([k, v, s, i, go]) => `<div class="card stat${go ? ' clickable' : ''}"${go ? ` data-go="${go}"` : ''}><div class="ico">${A.ic(i)}</div><div class="k">${k}</div><div class="v gold-text">${v}</div><div class="s">${s}</div></div>`).join('');
     A.renderHighlights($('#d-hl'), d.highlights);
     $('#d-hit').textContent = `${d.hitCount} de ${d.members} bateram`;
     const team = $('#d-team');
     A.renderRanking(null, team, d.ranking, { details: true });
-    if (!d.ranking.length) team.innerHTML = '<div class="empty"><div class="e">👥</div>Crie a primeira participante na aba <a href="#participantes" data-go="participantes">Participantes</a>.</div>';
+    if (!d.ranking.length) team.innerHTML = `<div class="empty"><div class="e">${A.ic('users')}</div>Crie a primeira participante na aba <a href="#participantes" data-go="participantes">Participantes</a>.</div>`;
     A.bars($('#d-days'), d.days, { total: 'sent', ok: 'approved' });
     $('#d-recent').innerHTML = d.recent.length ? `<div class="table-wrap"><table><tbody>${d.recent.map((r) => `<tr>
       <td class="rc-main">${igLink(r.url, r.handle)}<span class="rc-who">${esc(r.user_name)}</span></td><td class="right rc-st">${statusPill(r.status)}</td></tr>`).join('')}</tbody></table></div>`
@@ -121,13 +121,13 @@
     $('#q-bulk-ok').disabled = $('#q-bulk-no').disabled = qState.selected.size === 0;
     $('#q-all').checked = qState.items.length > 0 && qState.selected.size === qState.items.length;
     if (!qState.items.length) {
-      list.innerHTML = '<div class="empty" style="grid-column:1/-1"><div class="e">✨</div>Tudo avaliado! Nenhum perfil aguardando.</div>';
+      list.innerHTML = `<div class="empty" style="grid-column:1/-1"><div class="e">${A.ic('check')}</div>Tudo avaliado! Nenhum perfil aguardando.</div>`;
       return;
     }
     list.innerHTML = qState.items.map((s) => `<div class="q-card ${qState.selected.has(s.id) ? 'selected' : ''}" data-id="${s.id}">
       <div class="q-top"><label class="row" style="margin:0;gap:8px"><input type="checkbox" class="checkbox" data-sel ${qState.selected.has(s.id) ? 'checked' : ''}>
         <span class="q-meta">Enviado por <b>${esc(s.user_name)}</b></span></label><span class="q-meta">${fmtDate(s.created_at)}</span></div>
-      <a class="q-open" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer" data-open><span class="ig-link"><span class="ig">◎</span></span>@${esc(s.handle)} <span class="dim">↗</span></a>
+      <a class="q-open" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer" data-open><span class="ig-link"><span class="ig">${A.IG_GLYPH}</span></span>@${esc(s.handle)} <span class="dim">↗</span></a>
       <div class="q-stats" data-stats="${esc(s.handle.toLowerCase())}">${qStatsHtml(s.handle.toLowerCase())}</div>
       <div class="q-actions"><button class="btn btn-ok btn-sm" data-act="approved">✔ Aprovar</button><button class="btn btn-bad btn-sm" data-act="rejected">✕ Recusar</button></div>
     </div>`).join('');
@@ -158,7 +158,7 @@
     }
     if (!info || !info.enabled) return '';
     if (info.used >= info.limit) return '<span class="dim q-st-wait">Limite de buscas do mês atingido</span>';
-    if (info.mode === 'auto') return `<span class="dim q-st-wait">⏳ Buscando números... (alguns minutos)</span> <button class="btn btn-ghost btn-sm" data-peek>Ver agora</button>`;
+    if (info.mode === 'auto') return `<span class="dim q-st-wait">Buscando números... (alguns minutos)</span> <button class="btn btn-ghost btn-sm" data-peek>Ver agora</button>`;
     return '<button class="btn btn-ghost btn-sm" data-peek>📊 Ver números</button>';
   }
   const todayStr = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
@@ -297,7 +297,7 @@
             const r = await api('/api/admin/users', { method: 'POST', body });
             close();
             toast('Conta criada!', 'ok');
-            showCreds('Conta criada ✨', body.name, r.username, r.password);
+            showCreds('Conta criada', body.name, r.username, r.password);
             loadUsers();
           } catch (ex) { const er = m.querySelector('[data-err]'); er.textContent = ex.message; er.classList.add('show'); }
         });
@@ -439,7 +439,7 @@
       ['Aprovados', st.approved || 0, isToday ? 'hoje, nos grupos ligados' : 'neste dia', '✅'],
       ['Meninas na meta', `${st.girlsHit}/${st.girls}`, 'bateram a meta do dia', '🏆'],
       ['Grupos na meta', `${st.groupsHit}/${st.groups}`, 'todas do grupo bateram', '👥'],
-    ].map(([k, v, s, i]) => `<div class="card stat"><div class="ico">${i}</div><div class="k">${k}</div><div class="v gold-text">${v}</div><div class="s">${s}</div></div>`).join('');
+    ].map(([k, v, s, i]) => `<div class="card stat"><div class="ico">${A.ic(i)}</div><div class="k">${k}</div><div class="v gold-text">${v}</div><div class="s">${s}</div></div>`).join('');
     renderWaGroups(d);
     renderWaBoard(d);
     const sel = $('#wa-f-group'); const cur = sel.value;
@@ -623,7 +623,7 @@
       ['Engajamento', t.engAvg != null ? String(t.engAvg).replace('.', ',') + '%' : '—', t.engCount ? `curtidas + comentários ÷ seguidores (${t.engCount} perfis)` : 'aparece depois da próxima busca', '💬'],
       ['Postando', nf.format(t.active), 'postaram nos últimos 7 dias', '🔥'],
       ['Parados', nf.format(t.stopped), 'sem post há mais de 14 dias', '💤'],
-    ].map(([k, v, s, i]) => `<div class="card stat"><div class="ico">${i}</div><div class="k">${k}</div><div class="v gold-text">${v}</div><div class="s">${s}</div></div>`).join('');
+    ].map(([k, v, s, i]) => `<div class="card stat"><div class="ico">${A.ic(i)}</div><div class="k">${k}</div><div class="v gold-text">${v}</div><div class="s">${s}</div></div>`).join('');
     renderInfAuto(d.auto);
     const sel = $('#inf-who'); const cur = sel.value;
     sel.innerHTML = '<option value="">Todas as meninas</option>' + d.people.map((n) => `<option ${n === cur ? 'selected' : ''}>${esc(n)}</option>`).join('');
@@ -822,7 +822,7 @@
     for (const k of ['auto_summary', 'auto_reminder', 'quiet_hours', 'auto_close']) f.elements[k].value = String(d.settings[k]) === '0' ? '0' : '1';
     $('#access-link').textContent = accessUrl();
     const medals = ['🥈', '🥇', '💎', '👑', '🔥'];
-    $('#tier-list').innerHTML = d.tiers.length ? d.tiers.map((t, i) => `<div class="tier hit"><div class="medal">${medals[i] || '★'}</div>
+    $('#tier-list').innerHTML = d.tiers.length ? d.tiers.map((t, i) => `<div class="tier hit"><div class="medal">${A.ic('award')}</div>
       <div class="info"><b>${esc(t.name)} · ${t.target} aprovados</b><span>${esc(t.reward || 'Sem recompensa definida')}</span></div>
       <button class="btn btn-bad btn-sm" data-del="${t.id}">Remover</button></div>`).join('')
       : '<div class="empty" style="padding:16px">Nenhuma meta extra.</div>';
