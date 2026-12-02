@@ -831,3 +831,13 @@ img, svg, video, canvas { max-width: 100%; }
   .inf-r-nums { justify-content: space-between; gap: 10px; }
   .inf-r-n { flex: 1 1 0; }
 }
+.q-stats { margin: 10px 0 4px; font-size: 13px; min-height: 22px; }
+.q-st-nums { display: flex; gap: 18px; margin-top: 8px; }
+.q-st-nums div { display: flex; flex-direction: column; }
+.q-st-nums b { font-family: var(--font-title); font-size: 19px; line-height: 1.1; }
+.q-st-nums b.eng-hi { color: var(--ok); } .q-st-nums b.eng-mid { color: var(--gold-2); } .q-st-nums b.eng-lo { color: var(--bad); }
+.q-st-nums span { font-size: 11px; color: var(--muted); }
+.q-st-eng { font-size: 11px; color: var(--dim); margin-top: 4px; }
+.q-st-wait { font-size: 12px; }
+.inf-qmode { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.inf-qmode select.input { width: auto; padding: 6px 30px 6px 10px; font-size: 12px; }

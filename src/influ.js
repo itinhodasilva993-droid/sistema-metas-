@@ -44,6 +44,8 @@ const PAGE = 30;
 // Rodízio: a cada 2 dias, às 4h de Brasília, sai a turma antiga e entra (com busca no Apify) quem foi aprovado nos 2 dias anteriores.
 const CYCLE_MS = 48 * 3600000;
 const CYCLE_ANCHOR = Date.UTC(2026, 11, 2, 7, 0, 0); // 02/12/2026 04:00 em Brasília (UTC-3, sem horário de verão)
+// busca feita na fila de Avaliação (até 3 dias antes da aprovação) é reaproveitada, sem buscar de novo
+const REUSE_MS = 72 * 3600000;
 const cycleStart = (now = Date.now()) => CYCLE_ANCHOR + Math.floor((now - CYCLE_ANCHOR) / CYCLE_MS) * CYCLE_MS;
 
 let schemaReady = null;
@@ -166,7 +168,7 @@ async function overview(q = {}) {
     byH.get(k).push(r);
   }
   for (const p of profiles) {
-    const ser = (byH.get(p.handle.toLowerCase()) || []).filter((r) => r.source !== 'apify' || r.created_at >= p.at - 6 * 3600000);
+    const ser = (byH.get(p.handle.toLowerCase()) || []).filter((r) => r.source !== 'apify' || r.created_at >= p.at - REUSE_MS);
     byH.set(p.handle.toLowerCase(), ser);
     Object.assign(p, summarize(ser, day0));
   }
@@ -292,7 +294,7 @@ async function autoInfo() {
   let last = null;
   try { last = JSON.parse((await getS('influ_auto_info')) || 'null'); } catch { /* */ }
   const cs = cycleStart();
-  return { enabled: !!process.env.APIFY_TOKEN, running, last, nextCycle: cs + CYCLE_MS, ...(await monthUsage()) };
+  return { enabled: !!process.env.APIFY_TOKEN, running, last, nextCycle: cs + CYCLE_MS, queueMode: (await getS('influ_queue_mode')) || 'auto', ...(await monthUsage()) };
 }
 
 // @ que a última busca do Apify viu como privados
@@ -308,11 +310,11 @@ async function cycleHandles(cs) {
   await ensureSchema();
   const batch = (await allProfiles()).filter((p) => p.at >= cs - CYCLE_MS && p.at < cs);
   if (!batch.length) return [];
-  const rows = await D.all("SELECT handle, created_at FROM profile_stats WHERE source = 'apify' AND created_at >= ?", cs - CYCLE_MS - 6 * 3600000);
+  const rows = await D.all("SELECT handle, created_at FROM profile_stats WHERE source = 'apify' AND created_at >= ?", cs - CYCLE_MS - REUSE_MS);
   const done = new Map();
   for (const r of rows) { const k = r.handle.toLowerCase(); done.set(k, Math.max(done.get(k) || 0, r.created_at)); }
   const priv = new Set(await privateHandles());
-  return [...new Set(batch.filter((p) => !((done.get(p.handle.toLowerCase()) || 0) >= p.at - 6 * 3600000)).map((p) => p.handle.toLowerCase()))].filter((h) => !priv.has(h));
+  return [...new Set(batch.filter((p) => !((done.get(p.handle.toLowerCase()) || 0) >= p.at - REUSE_MS)).map((p) => p.handle.toLowerCase()))].filter((h) => !priv.has(h));
 }
 
 async function apify(path, opts = {}) {
@@ -401,6 +403,61 @@ async function refreshAll(userId = null, list = null) {
   } finally { running = false; }
 }
 
+// ---------------- Fila de Avaliação ----------------
+// Números dos perfis da fila (última busca de cada @, de qualquer data)
+async function peek(handles) {
+  await ensureSchema();
+  const hs = [...new Set((handles || []).map((h) => String(h).toLowerCase()).filter(Boolean))].slice(0, 100);
+  const out = {};
+  if (!hs.length) return { items: out, ...(await queueInfo()) };
+  const rows = await D.all(`SELECT * FROM profile_stats WHERE handle IN (${hs.map(() => '?').join(',')}) ORDER BY day`, ...hs);
+  const by = new Map();
+  for (const r of rows) { const k = r.handle.toLowerCase(); if (!by.has(k)) by.set(k, []); by.get(k).push(r); }
+  for (const h of hs) {
+    const ser = by.get(h);
+    if (!ser) continue;
+    const sm = summarize(ser, today());
+    out[h] = { last: sm.last && { day: sm.last.day, followers: sm.last.followers, posts: sm.last.posts, following: sm.last.following }, eng: sm.eng, lastPost: sm.lastPost, posting: sm.posting, isPrivate: sm.isPrivate, delta: sm.delta };
+  }
+  return { items: out, ...(await queueInfo()) };
+}
+async function queueInfo() {
+  return { mode: (await getS('influ_queue_mode')) || 'auto', enabled: !!process.env.APIFY_TOKEN, running, ...(await monthUsage()) };
+}
+async function setQueueMode(m) {
+  if (!['auto', 'manual'].includes(m)) return { error: 'Modo inválido.' };
+  await setS('influ_queue_mode', m);
+  return { ok: true };
+}
+// Perfis em avaliação que ainda não têm busca recente (7 dias) e não são privados
+async function queueHandles() {
+  await ensureSchema();
+  const pend = await D.all("SELECT DISTINCT handle FROM submissions WHERE status = 'pending'");
+  if (!pend.length) return [];
+  const recent = new Set((await D.all("SELECT DISTINCT handle FROM profile_stats WHERE source = 'apify' AND created_at >= ?", Date.now() - 7 * 86400000)).map((r) => r.handle.toLowerCase()));
+  const priv = new Set(await privateHandles());
+  return pend.map((r) => r.handle.toLowerCase()).filter((h) => !recent.has(h) && !priv.has(h));
+}
+async function fetchNow(handles, userId) {
+  if (!process.env.APIFY_TOKEN) return { error: 'Falta colocar o APIFY_TOKEN no Render.' };
+  if (running) return { error: 'Já está buscando. Aguarde um pouco.' };
+  const priv = new Set(await privateHandles());
+  const list = [...new Set((handles || []).map((h) => String(h).toLowerCase()))].filter((h) => /^[a-z0-9._]{1,30}$/.test(h) && !priv.has(h)).slice(0, 100);
+  if (!list.length) return { error: 'Nada para buscar (perfil privado ou inválido).' };
+  const u = await monthUsage();
+  if (u.used >= u.limit) return { error: `Chegou no limite do mês (${u.limit} buscas).` };
+  refreshAll(userId, list); // em segundo plano
+  return { ok: true, count: list.length };
+}
+async function queueTick() {
+  if (!process.env.APIFY_TOKEN || running) return;
+  if (((await getS('influ_queue_mode')) || 'auto') !== 'auto') return;
+  const u = await monthUsage();
+  if (u.used >= u.limit) return;
+  const list = await queueHandles();
+  if (list.length) await refreshAll(null, list);
+}
+
 async function autoTick() {
   if (!process.env.APIFY_TOKEN || running) return;
   try {
@@ -414,6 +471,10 @@ async function autoTick() {
     await refreshAll(null, list);
   } catch (e) { console.error('✖ Margem das influ (rodízio):', e.message); }
 }
-function start() { setInterval(autoTick, 15 * 60000).unref(); setTimeout(autoTick, 60000).unref(); }
+async function tick() {
+  await autoTick();
+  try { await queueTick(); } catch (e) { console.error('✖ Fila (Apify):', e.message); }
+}
+function start() { setInterval(tick, 5 * 60000).unref(); setTimeout(tick, 60000).unref(); }
 
-module.exports = { overview, addProfile, removeManual, saveStats, deleteStats, num, refreshAll, autoInfo, setLimit, start, cycleHandles, cycleStart };
+module.exports = { overview, addProfile, removeManual, saveStats, deleteStats, num, refreshAll, autoInfo, setLimit, start, cycleHandles, cycleStart, peek, setQueueMode, fetchNow, queueHandles };

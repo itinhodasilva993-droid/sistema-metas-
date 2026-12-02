@@ -707,6 +707,9 @@ app.post('/api/admin/influ/refresh', requireAdmin, async (req, res) => {
   INF.refreshAll(req.user.id); // roda em segundo plano (pode levar alguns minutos)
   res.json({ ok: true });
 });
+app.get('/api/admin/influ/peek', requireAdmin, async (req, res) => res.json(await INF.peek(String(req.query.handles || '').split(','))));
+app.post('/api/admin/influ/fetch', requireAdmin, async (req, res) => waSend(res, await INF.fetchNow((req.body || {}).handles, req.user.id)));
+app.put('/api/admin/influ/queue-mode', requireAdmin, async (req, res) => waSend(res, await INF.setQueueMode((req.body || {}).mode)));
 app.put('/api/admin/influ/limit', requireAdmin, async (req, res) => waSend(res, await INF.setLimit((req.body || {}).limit)));
 app.delete('/api/admin/influ/stats/:id', requireAdmin, async (req, res) => waSend(res, await INF.deleteStats(parseInt(req.params.id, 10))));
 

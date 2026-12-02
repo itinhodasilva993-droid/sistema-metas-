@@ -110,6 +110,7 @@
     qState.items = d.items;
     qState.selected = new Set([...qState.selected].filter((id) => d.items.some((i) => i.id === id)));
     renderQueue();
+    loadQueueStats();
     A.pager($('#q-pager'), d.page, d.pages, (p) => { qState.page = p; loadQueue(); });
     $('#badge-pending').textContent = d.total; $('#badge-pending').dataset.n = d.total;
     $('#q-count').textContent = d.total ? `${d.total} perfi${d.total === 1 ? 'l esperando' : 's esperando'}. Toque no @ para abrir o Instagram, depois aprove ou recuse.` : 'Nenhum perfil esperando agora.';
@@ -127,6 +128,7 @@
       <div class="q-top"><label class="row" style="margin:0;gap:8px"><input type="checkbox" class="checkbox" data-sel ${qState.selected.has(s.id) ? 'checked' : ''}>
         <span class="q-meta">Enviado por <b>${esc(s.user_name)}</b></span></label><span class="q-meta">${fmtDate(s.created_at)}</span></div>
       <a class="q-open" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer" data-open><span class="ig-link"><span class="ig">◎</span></span>@${esc(s.handle)} <span class="dim">↗</span></a>
+      <div class="q-stats" data-stats="${esc(s.handle.toLowerCase())}">${qStatsHtml(s.handle.toLowerCase())}</div>
       <div class="q-actions"><button class="btn btn-ok btn-sm" data-act="approved">✔ Aprovar</button><button class="btn btn-bad btn-sm" data-act="rejected">✕ Recusar</button></div>
     </div>`).join('');
     list.querySelectorAll('.q-card').forEach((card) => {
@@ -138,6 +140,48 @@
       card.querySelector('[data-open]').addEventListener('click', () => card.classList.add('selected-open'));
       card.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => decide(card, id, b.dataset.act)));
     });
+  }
+
+  // ---- números do Apify em cada perfil da fila ----
+  const qStats = { items: {}, info: null, poll: null };
+  function qStatsHtml(h) {
+    const st = qStats.items[h], info = qStats.info;
+    if (st) {
+      if (st.isPrivate) return '<span class="status repetido">🔒 Perfil privado</span>';
+      const L = st.last || {};
+      return `<div class="q-st-post">${postingChip(st, todayStr())}</div>
+        <div class="q-st-nums"><div><b class="gold-text">${fmtN(L.followers)}</b><span>seguidores</span></div>
+        <div><b class="${engCls(st.eng)}">${st.eng ? String(st.eng.rate).replace('.', ',') + '%' : '—'}</b><span>engajamento</span></div>
+        <div><b>${fmtN(L.posts)}</b><span>posts</span></div></div>
+        ${st.eng ? `<div class="q-st-eng">❤ ${fmtN(st.eng.likes)} · 💬 ${fmtN(st.eng.comments)} por post</div>` : ''}`;
+    }
+    if (!info || !info.enabled) return '';
+    if (info.used >= info.limit) return '<span class="dim q-st-wait">Limite de buscas do mês atingido</span>';
+    if (info.mode === 'auto') return `<span class="dim q-st-wait">⏳ Buscando números... (alguns minutos)</span> <button class="btn btn-ghost btn-sm" data-peek>Ver agora</button>`;
+    return '<button class="btn btn-ghost btn-sm" data-peek>📊 Ver números</button>';
+  }
+  const todayStr = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+  async function loadQueueStats() {
+    const hs = qState.items.map((s) => s.handle.toLowerCase());
+    clearTimeout(qStats.poll);
+    if (!hs.length) return;
+    try {
+      const d = await api('/api/admin/influ/peek?handles=' + encodeURIComponent(hs.join(',')));
+      qStats.items = d.items; qStats.info = d;
+    } catch { return; }
+    document.querySelectorAll('#q-list [data-stats]').forEach((el) => {
+      el.innerHTML = qStatsHtml(el.dataset.stats);
+      const b = el.querySelector('[data-peek]');
+      if (b) b.addEventListener('click', async () => {
+        b.disabled = true;
+        try { await api('/api/admin/influ/fetch', { method: 'POST', body: { handles: [el.dataset.stats] } }); toast('Buscando números... aparece em 1 ou 2 minutos.', 'ok'); setTimeout(loadQueueStats, 45000); }
+        catch (e) { toast(e.message, 'err'); b.disabled = false; }
+      });
+    });
+    // enquanto tiver perfil sem número, confere de novo a cada 40s
+    if (hs.some((h) => !qStats.items[h]) && qStats.info.enabled && $('#view-avaliacao').classList.contains('active')) {
+      qStats.poll = setTimeout(loadQueueStats, 40000);
+    }
   }
 
   async function decide(card, id, status) {
@@ -630,8 +674,13 @@
     const pct = a.limit ? Math.min(100, Math.round((a.used / a.limit) * 100)) : 0;
     box.innerHTML = `<div class="inf-auto-row"><div style="flex:1 1 320px"><div class="tg-k">Atualização automática (Apify)</div><div class="inf-auto-st">${st}</div>
       ${a.enabled ? `<div class="inf-auto-use"><div class="pbar ${pct >= 90 ? '' : 'green'}"><i style="width:${pct}%"></i></div>
-        <span>Este mês: <b>${nf.format(a.used || 0)}</b> de <b>${nf.format(a.limit)}</b> buscas (limite pra ficar no grátis, ~US$ ${((a.limit || 0) * 0.0026).toFixed(2).replace('.', ',')}) · <a href="#" id="inf-limit">mudar</a></span></div>` : ''}</div>
+        <span>Este mês: <b>${nf.format(a.used || 0)}</b> de <b>${nf.format(a.limit)}</b> buscas (limite pra ficar no grátis, ~US$ ${((a.limit || 0) * 0.0026).toFixed(2).replace('.', ',')}) · <a href="#" id="inf-limit">mudar</a></span>
+        <label class="inf-qmode">Fila de Avaliação: <select class="input" id="inf-qmode"><option value="auto" ${a.queueMode !== 'manual' ? 'selected' : ''}>buscar sozinho quando o perfil chega</option><option value="manual" ${a.queueMode === 'manual' ? 'selected' : ''}>só quando eu clicar em "Ver números"</option></select></label></div>` : ''}</div>
       ${a.enabled ? `<button class="btn btn-gold btn-sm" id="inf-refresh" ${a.running ? 'disabled' : ''}>Atualizar agora</button>` : ''}</div>`;
+    const qm = $('#inf-qmode');
+    if (qm) qm.addEventListener('change', async () => {
+      try { await api('/api/admin/influ/queue-mode', { method: 'PUT', body: { mode: qm.value } }); toast('Salvo ✔', 'ok'); } catch (e) { toast(e.message, 'err'); }
+    });
     const lim = $('#inf-limit');
     if (lim) lim.addEventListener('click', (e) => {
       e.preventDefault();
