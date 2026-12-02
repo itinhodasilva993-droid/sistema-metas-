@@ -818,3 +818,4 @@ img, svg, video, canvas { max-width: 100%; }
 .inf-auto-use .pbar { height: 6px; }
 .inf-auto-use b { color: var(--gold-2); }
 .inf-leave { color: var(--wait); }
+.inf-wait { color: #9db8ff; }

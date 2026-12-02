@@ -538,7 +538,7 @@
   }
   function lineChart(series, key, { w = 320, h = 70, axes = false } = {}) {
     const pts = series.filter((p) => p[key] != null);
-    if (pts.length < 2) return `<div class="inf-nochart">${pts.length ? 'Gráfico depois da 2ª busca' : 'Buscando números...'}</div>`;
+    if (pts.length < 2) return `<div class="inf-nochart">${pts.length ? 'Gráfico depois da 2ª busca' : 'Busca na próxima troca (4h)'}</div>`;
     const padL = axes ? 46 : 4, padR = 6, padT = 8, padB = axes ? 22 : 6;
     const vs = pts.map((p) => p[key]);
     let lo = Math.min(...vs), hi = Math.max(...vs);
@@ -574,7 +574,7 @@
     infState.data = d;
     const t = d.totals;
     $('#inf-stats').innerHTML = [
-      ['Na aba agora', nf.format(t.profiles), 'cada perfil fica 2 dias', '✅'],
+      ['Na aba agora', nf.format(t.profiles), 'troca a cada 2 dias, às 4h', '✅'],
       ['Com números', `${nf.format(t.withData)}`, t.followers ? `${fmtN(t.followers)} seguidores somados` : 'lance os números de cada perfil', '📊'],
       ['Postando', nf.format(t.active), 'postaram nos últimos 7 dias', '🔥'],
       ['Parados', nf.format(t.stopped), 'sem post há mais de 14 dias', '💤'],
@@ -591,7 +591,7 @@
         const src = p.source === 'whatsapp' ? `WhatsApp · ${esc(p.group || '')}` : p.source === 'manual' ? 'Adicionado à mão' : 'Site';
         return `<div class="inf-row" data-i="${idx}">
           <div class="inf-r-main"><div class="inf-r-h">${igLink(p.url, p.handle)}</div>
-            <div class="inf-r-sub">${esc(p.who || '—')} · ${src} · <span class="inf-leave">sai ${leaveIn(p.expiresAt)}</span></div>
+            <div class="inf-r-sub">${esc(p.who || '—')} · ${src} · ${p.waiting && !p.last ? `<span class="inf-wait">busca ${fmtDate(p.fetchAt)}</span> · ` : ''}<span class="inf-leave">sai ${fmtDate(p.expiresAt)}</span></div>
             <div class="inf-r-post">${postingChip(p, d.today)}</div></div>
           <div class="inf-r-nums">
             <div class="inf-r-n"><span class="v gold-text">${fmtN(L.followers)}</span><span class="k">seguidores</span>${deltaPill(p.delta.followers, P.followers)}</div>
@@ -622,7 +622,7 @@
     if (!a.enabled) st = '<span class="dot wait"></span>Desligada. Para os números virem sozinhos, crie a conta no Apify e coloque o <b>APIFY_TOKEN</b> no Render.';
     else if (a.running) st = '<span class="dot wait"></span>Buscando agora... pode levar alguns minutos.';
     else if (L && !L.ok) st = `<span class="dot bad"></span>A última busca falhou (${fmtDate(L.at)}): ${esc(L.error)}`;
-    else st = `<span class="dot on"></span>Ligada. Cada perfil aprovado é buscado quando entra e de novo depois de 1 dia. Depois de 2 dias ele sai da aba sozinho.${L ? ` Última busca ${fmtDate(L.at)} (${L.updated} de ${L.asked}).` : ''}`;
+    else st = `<span class="dot on"></span>Ligada. A cada 2 dias, às 4h, a turma antiga sai e os perfis novos são buscados. Próxima troca: <b>${fmtDate(a.nextCycle)}</b>.${L ? ` Última busca ${fmtDate(L.at)} (${L.updated} de ${L.asked}).` : ''}`;
     const pct = a.limit ? Math.min(100, Math.round((a.used / a.limit) * 100)) : 0;
     box.innerHTML = `<div class="inf-auto-row"><div style="flex:1 1 320px"><div class="tg-k">Atualização automática (Apify)</div><div class="inf-auto-st">${st}</div>
       ${a.enabled ? `<div class="inf-auto-use"><div class="pbar ${pct >= 90 ? '' : 'green'}"><i style="width:${pct}%"></i></div>

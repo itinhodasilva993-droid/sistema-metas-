@@ -41,8 +41,10 @@ const SCHEMA = [
 ];
 const NUMS = ['followers', 'following', 'posts', 'story_views', 'profile_views'];
 const PAGE = 30;
-const WINDOW_MS = 48 * 3600000; // cada perfil fica 2 dias na aba
-const SECOND_MS = 24 * 3600000;  // 2ª busca depois de 1 dia (para ver a movimentação)
+// Rodízio: a cada 2 dias, às 4h de Brasília, sai a turma antiga e entra (com busca no Apify) quem foi aprovado nos 2 dias anteriores.
+const CYCLE_MS = 48 * 3600000;
+const CYCLE_ANCHOR = Date.UTC(2026, 11, 2, 7, 0, 0); // 02/12/2026 04:00 em Brasília (UTC-3, sem horário de verão)
+const cycleStart = (now = Date.now()) => CYCLE_ANCHOR + Math.floor((now - CYCLE_ANCHOR) / CYCLE_MS) * CYCLE_MS;
 
 let schemaReady = null;
 function ensureSchema() {
@@ -135,9 +137,14 @@ async function overview(q = {}) {
   await ensureSchema();
   const day0 = today();
   const now = Date.now();
-  // rodízio: só os perfis aprovados nas últimas 48h ficam na aba
-  const profiles = (await allProfiles()).filter((p) => p.at >= now - WINDOW_MS);
-  for (const p of profiles) p.expiresAt = p.at + WINDOW_MS;
+  // rodízio: turma atual (aprovados nos 2 dias antes do último ciclo) + quem chegou depois (espera o próximo ciclo)
+  const cs = cycleStart(now);
+  const profiles = (await allProfiles()).filter((p) => p.at >= cs - CYCLE_MS);
+  for (const p of profiles) {
+    p.waiting = p.at >= cs;
+    p.expiresAt = p.waiting ? cs + 2 * CYCLE_MS : cs + CYCLE_MS;
+    p.fetchAt = p.waiting ? cs + CYCLE_MS : null;
+  }
   const rows = await D.all('SELECT * FROM profile_stats WHERE day >= ? ORDER BY day', shiftDay(day0, -400));
   const byH = new Map();
   for (const r of rows) {
@@ -146,7 +153,7 @@ async function overview(q = {}) {
     byH.get(k).push(r);
   }
   for (const p of profiles) {
-    const ser = (byH.get(p.handle.toLowerCase()) || []).filter((r) => r.source !== 'apify' || r.created_at >= p.at - 3600000);
+    const ser = (byH.get(p.handle.toLowerCase()) || []).filter((r) => r.source !== 'apify' || r.created_at >= p.at - 6 * 3600000);
     byH.set(p.handle.toLowerCase(), ser);
     Object.assign(p, summarize(ser, day0));
   }
@@ -236,8 +243,8 @@ async function deleteStats(id) {
 
 
 // ---------------- Atualização automática (Apify) ----------------
-// Só funciona com APIFY_TOKEN no Render. Rodízio: cada perfil aprovado é buscado ao entrar e de novo depois de 1 dia;
-// some da aba depois de 2 dias. Trava mensal (influ_month_limit) para não passar do crédito grátis.
+// Só funciona com APIFY_TOKEN no Render. Rodízio a cada 2 dias às 4h (Brasília): busca a turma nova e a antiga sai da aba.
+// Trava mensal (influ_month_limit) para não passar do crédito grátis.
 // Usa o robô público "apify/instagram-profile-scraper": seguidores, seguindo, posts e datas dos últimos posts.
 const APIFY_ACTOR = process.env.APIFY_ACTOR || 'apify~instagram-profile-scraper';
 let running = false;
@@ -266,25 +273,19 @@ async function setLimit(v) {
 async function autoInfo() {
   let last = null;
   try { last = JSON.parse((await getS('influ_auto_info')) || 'null'); } catch { /* */ }
-  return { enabled: !!process.env.APIFY_TOKEN, running, last, ...(await monthUsage()) };
+  const cs = cycleStart();
+  return { enabled: !!process.env.APIFY_TOKEN, running, last, nextCycle: cs + CYCLE_MS, ...(await monthUsage()) };
 }
 
-// Perfis na janela de 2 dias que precisam de busca: 1ª (assim que entram) ou 2ª (depois de 1 dia)
-async function pendingHandles() {
+// Turma do ciclo que começou em cs: aprovados em [cs-48h, cs) que ainda não têm busca do Apify depois da aprovação
+async function cycleHandles(cs) {
   await ensureSchema();
-  const now = Date.now();
-  const win = (await allProfiles()).filter((p) => p.at >= now - WINDOW_MS);
-  if (!win.length) return { first: [], second: [] };
-  const rows = await D.all("SELECT handle, created_at FROM profile_stats WHERE source = 'apify' AND created_at >= ?", now - WINDOW_MS - 3600000);
-  const by = new Map();
-  for (const r of rows) { const k = r.handle.toLowerCase(); if (!by.has(k)) by.set(k, []); by.get(k).push(r.created_at); }
-  const first = [], second = [];
-  for (const p of win) {
-    const ts = (by.get(p.handle.toLowerCase()) || []).filter((t) => t >= p.at - 3600000).sort();
-    if (!ts.length) first.push(p.handle.toLowerCase());
-    else if (ts.length === 1 && now - ts[0] >= SECOND_MS) second.push(p.handle.toLowerCase());
-  }
-  return { first: [...new Set(first)], second: [...new Set(second)] };
+  const batch = (await allProfiles()).filter((p) => p.at >= cs - CYCLE_MS && p.at < cs);
+  if (!batch.length) return [];
+  const rows = await D.all("SELECT handle, created_at FROM profile_stats WHERE source = 'apify' AND created_at >= ?", cs - CYCLE_MS - 6 * 3600000);
+  const done = new Map();
+  for (const r of rows) { const k = r.handle.toLowerCase(); done.set(k, Math.max(done.get(k) || 0, r.created_at)); }
+  return [...new Set(batch.filter((p) => !((done.get(p.handle.toLowerCase()) || 0) >= p.at - 6 * 3600000)).map((p) => p.handle.toLowerCase()))];
 }
 
 async function apify(path, opts = {}) {
@@ -313,7 +314,7 @@ async function refreshAll(userId = null, list = null) {
     let handles = list;
     if (!handles) {
       const now = Date.now();
-      handles = [...new Set((await allProfiles()).filter((p) => p.at >= now - WINDOW_MS).map((p) => p.handle.toLowerCase()))];
+      handles = [...new Set((await allProfiles()).filter((p) => p.at >= cycleStart(now) - CYCLE_MS).map((p) => p.handle.toLowerCase()))];
     }
     if (!handles.length) return { ok: true, updated: 0, asked: 0 };
     const usage = await monthUsage();
@@ -366,14 +367,16 @@ async function refreshAll(userId = null, list = null) {
 async function autoTick() {
   if (!process.env.APIFY_TOKEN || running) return;
   try {
-    const { first, second } = await pendingHandles();
-    const list = [...first, ...second];
-    if (!list.length) return;
+    const cs = cycleStart();
+    if (Date.now() - cs > 12 * 3600000) return; // só roda perto das 4h do dia do ciclo
+    if (String(await getS('influ_last_cycle')) === String(cs)) return;
     const usage = await monthUsage();
-    if (usage.used >= usage.limit) return;
+    const list = await cycleHandles(cs);
+    await setS('influ_last_cycle', cs);
+    if (!list.length || usage.used >= usage.limit) return;
     await refreshAll(null, list);
-  } catch (e) { console.error('✖ Margem das influ (agenda):', e.message); }
+  } catch (e) { console.error('✖ Margem das influ (rodízio):', e.message); }
 }
 function start() { setInterval(autoTick, 15 * 60000).unref(); setTimeout(autoTick, 60000).unref(); }
 
-module.exports = { overview, addProfile, removeManual, saveStats, deleteStats, num, refreshAll, autoInfo, setLimit, start, pendingHandles };
+module.exports = { overview, addProfile, removeManual, saveStats, deleteStats, num, refreshAll, autoInfo, setLimit, start, cycleHandles, cycleStart };
