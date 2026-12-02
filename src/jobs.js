@@ -4,7 +4,7 @@
    - Horário de silêncio (23h às 7h): os avisos de "Avaliar perfil" ficam guardados e chegam juntos às 7h
    - Fechamento da semana: à meia-noite de domingo para segunda grava o resultado, a campeã e avisa o ADM
    O Render grátis "dorme" sem visitas; quando acorda, o que ficou para trás é enviado (dentro do mesmo dia/semana). */
-const { D, getSettings, setSetting } = require('./db');
+const { D, getAllSettings: getSettings, setSetting } = require('./db');
 const U = require('./util');
 const Push = require('./push');
 
