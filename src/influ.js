@@ -104,16 +104,23 @@ function num(v) {
   return Math.round(n * mult);
 }
 
-// Todos os perfis aprovados (site + WhatsApp) + os adicionados à mão, sem repetir o @
+// Todos os perfis aprovados (site + WhatsApp) + os adicionados à mão, sem repetir o @.
+// O mesmo @ pode ser aprovado na Avaliação e no Prospect (v39): fica só UMA vez, com a data da 1ª aprovação,
+// assim entra numa turma só do rodízio e o Apify não busca de novo à toa.
 async function allProfiles() {
   const map = new Map();
-  const add = (p) => { const k = p.handle.toLowerCase(); if (!map.has(k)) map.set(k, p); };
+  const add = (p) => {
+    const k = p.handle.toLowerCase();
+    const cur = map.get(k);
+    if (!cur) map.set(k, p);
+    else if (p.at < cur.at) map.set(k, { ...cur, at: p.at });
+  };
   const site = await D.all(`SELECT s.handle, s.url, COALESCE(s.reviewed_at, s.created_at) AS at, u.name AS who
     FROM submissions s JOIN users u ON u.id = s.user_id WHERE s.status = 'approved'`);
   for (const r of site) add({ handle: r.handle, url: r.url, who: r.who, source: 'site', at: r.at });
   try {
     const wa = await D.all(`SELECT w.handle, w.url, COALESCE(w.reviewed_at, w.created_at) AS at, w.sender_name, w.sender_phone, g.name AS group_name
-      FROM wa_profiles w JOIN wa_groups g ON g.id = w.group_id WHERE w.status = 'aprovado' AND w.repeated = 0`);
+      FROM wa_profiles w JOIN wa_groups g ON g.id = w.group_id WHERE w.status = 'aprovado'`);
     for (const r of wa) add({ handle: r.handle, url: r.url, who: r.sender_name || r.sender_phone || r.group_name, group: r.group_name, source: 'whatsapp', at: r.at });
   } catch { /* bot do WhatsApp ainda sem tabelas */ }
   for (const r of await D.all('SELECT * FROM influencers WHERE active = 1')) {

@@ -423,7 +423,7 @@
     $('#wa-prev').addEventListener('click', () => { waState.day = shiftDay($('#wa-day').value, -1); loadWhatsApp(); });
     $('#wa-next').addEventListener('click', () => { waState.day = shiftDay($('#wa-day').value, 1); loadWhatsApp(); });
     $('#wa-today').addEventListener('click', () => { waState.day = ''; loadWhatsApp(); });
-    ['#wa-f-group', '#wa-f-status', '#wa-f-rep'].forEach((s) => $(s).addEventListener('change', loadWaProfiles));
+    ['#wa-f-group', '#wa-f-status'].forEach((s) => $(s).addEventListener('change', loadWaProfiles));
   }
   async function loadWhatsApp() {
     let d;
@@ -436,7 +436,7 @@
     const isToday = d.day === d.today;
     $('#wa-stats').innerHTML = [
       ['Perfis novos', st.valid, isToday ? 'hoje, nos grupos ligados' : 'neste dia', '📲'],
-      ['Repetidos', st.repeated, 'não contam na meta', '♻'],
+      ['Aprovados', st.approved || 0, isToday ? 'hoje, nos grupos ligados' : 'neste dia', '✅'],
       ['Meninas na meta', `${st.girlsHit}/${st.girls}`, 'bateram a meta do dia', '🏆'],
       ['Grupos na meta', `${st.groupsHit}/${st.groups}`, 'todas do grupo bateram', '👥'],
     ].map(([k, v, s, i]) => `<div class="card stat"><div class="ico">${i}</div><div class="k">${k}</div><div class="v gold-text">${v}</div><div class="s">${s}</div></div>`).join('');
@@ -528,11 +528,10 @@
     box.innerHTML = list.map((b) => `<div class="wa-person"><div style="min-width:0"><div class="nm">${esc(b.sender_name || b.sender_phone || 'Sem nome')}</div>
       <div class="gp">${esc(b.group_name)}${b.sender_phone ? ' · ' + esc(b.sender_phone) : ''}</div></div>
       <div class="rt"><span class="num gold-text">${b.valid}</span><span class="dim">/${b.goal}</span><br>
-        ${b.hit ? '<span class="status bateu">Bateu</span>' : `<span class="status faltam">Faltam ${b.goal - b.valid}</span>`}
-        ${b.repeated ? `<span class="rp">${b.repeated} repetido${b.repeated > 1 ? 's' : ''}</span>` : ''}</div></div>`).join('');
+        ${b.hit ? '<span class="status bateu">Bateu</span>' : `<span class="status faltam">Faltam ${b.goal - b.valid}</span>`}</div></div>`).join('');
   }
   async function loadWaProfiles() {
-    const params = new URLSearchParams({ day: waState.day, group: $('#wa-f-group').value, status: $('#wa-f-status').value, repeated: $('#wa-f-rep').value });
+    const params = new URLSearchParams({ day: waState.day, group: $('#wa-f-group').value, status: $('#wa-f-status').value });
     let d;
     try { d = await api('/api/admin/whatsapp/profiles?' + params); } catch (e) { toast(e.message, 'err'); return; }
     $('#wa-p-count').textContent = d.items.length ? `${d.items.length} neste dia` : '';

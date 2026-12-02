@@ -6,7 +6,8 @@
  * O sistema procura perfis do Instagram (@perfil ou link) e salva com o grupo, quem mandou e a hora.
  *  - Conversas privadas, mensagens do próprio número e grupos desligados são ignorados.
  *  - Grupo novo entra DESLIGADO (o ADM liga só os grupos das meninas).
- *  - Perfil já mandado antes (no WhatsApp ou no site) entra como "repetido" e não conta na meta do dia.
+ *  - Prospect NÃO checa repetido: o mesmo @ pode vir nos grupos e na Avaliação das meninas sem ser marcado
+ *    (o bloqueio de repetido vale só entre os envios da Avaliação, no site).
  *  - Fica separado da meta semanal de 140 (não entra na fila de Avaliação nem no ranking).
  */
 const crypto = require('node:crypto');
@@ -56,6 +57,12 @@ function ensureSchema() {
           if (isReportGroup(g.name)) await D.run('UPDATE wa_groups SET active = 0 WHERE id = ?', g.id);
         }
         await D.run("INSERT OR IGNORE INTO settings (key, value) VALUES ('wa_report_off', '1')");
+      }
+      // uma vez só (v39): Prospect deixou de ter "repetido"; os antigos voltam a contar normal
+      const noRep = await D.get("SELECT value FROM settings WHERE key = 'wa_no_repeat'");
+      if (!noRep) {
+        await D.run('UPDATE wa_profiles SET repeated = 0, repeat_note = NULL WHERE repeated = 1');
+        await D.run("INSERT OR IGNORE INTO settings (key, value) VALUES ('wa_no_repeat', '1')");
       }
     })();
     schemaReady.catch(() => { schemaReady = null; });
@@ -274,14 +281,7 @@ async function handleInner(body) {
     for (const p of found) {
       const dupe = await t.get('SELECT 1 FROM wa_profiles WHERE message_id = ? AND handle = ?', msgId, p.handle);
       if (dupe) continue; // a mesma mensagem chegou duas vezes
-      let note = null;
-      const prev = await t.get(`SELECT w.sender_name, w.created_at, g.name AS group_name FROM wa_profiles w JOIN wa_groups g ON g.id = w.group_id
-        WHERE w.handle = ? AND w.repeated = 0 ORDER BY w.created_at ASC LIMIT 1`, p.handle);
-      if (prev) note = `Já mandado por ${prev.sender_name || 'alguém'} em ${prev.group_name}`;
-      else {
-        const site = await t.get('SELECT u.name FROM submissions s JOIN users u ON u.id = s.user_id WHERE s.handle = ?', p.handle);
-        if (site) note = `Já está no site (enviado por ${site.name})`;
-      }
+      const note = null; // Prospect não marca repetido (pedido do ADM, v39)
       // OR IGNORE: se a Z-API mandar a mesma mensagem duas vezes ao mesmo tempo, a segunda é ignorada (antes dava erro 500)
       const ins = await t.run(`INSERT OR IGNORE INTO wa_profiles (group_id, handle, url, sender_name, sender_phone, message_id, created_at, repeated, repeat_note)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, group.id, p.handle, p.url, senderName, m.senderPhone || null, msgId, at, note ? 1 : 0, note);
@@ -318,19 +318,20 @@ async function overview(dayStr, origin) {
   const groups = await D.all('SELECT id, chat_id, name, daily_goal, active, created_at, last_seen_at FROM wa_groups ORDER BY active DESC, name COLLATE NOCASE');
   // quem mandou no dia (e quem mandou nos últimos 14 dias nos grupos ligados aparece com 0)
   const rows = await D.all(`SELECT w.group_id, ${senderKey} AS sk, MAX(w.sender_name) AS sender_name, MAX(w.sender_phone) AS sender_phone,
-      SUM(CASE WHEN w.repeated = 0 THEN 1 ELSE 0 END) AS valid, SUM(w.repeated) AS repeated
+      SUM(CASE WHEN w.repeated = 0 THEN 1 ELSE 0 END) AS valid, SUM(w.repeated) AS repeated,
+      SUM(CASE WHEN w.status = 'aprovado' THEN 1 ELSE 0 END) AS approved
     FROM wa_profiles w WHERE w.created_at >= ? AND w.created_at < ? GROUP BY w.group_id, sk`, r.start, r.end);
   const recent = await D.all(`SELECT w.group_id, ${senderKey} AS sk, MAX(w.sender_name) AS sender_name, MAX(w.sender_phone) AS sender_phone
     FROM wa_profiles w JOIN wa_groups g ON g.id = w.group_id
     WHERE g.active = 1 AND w.created_at >= ? AND w.created_at < ? GROUP BY w.group_id, sk`, r.start - 14 * 86400000, r.end);
   const byGroup = new Map(groups.map((g) => [g.id, g]));
   const board = new Map();
-  for (const x of recent) board.set(`${x.group_id}|${x.sk}`, { ...x, valid: 0, repeated: 0 });
+  for (const x of recent) board.set(`${x.group_id}|${x.sk}`, { ...x, valid: 0, repeated: 0, approved: 0 });
   for (const x of rows) board.set(`${x.group_id}|${x.sk}`, { ...x });
   const list = [...board.values()].filter((b) => byGroup.has(b.group_id)).map((b) => {
     const g = byGroup.get(b.group_id);
     return { group_id: g.id, group_name: g.name, group_active: !!g.active, sender_name: b.sender_name, sender_phone: b.sender_phone,
-      valid: b.valid || 0, repeated: b.repeated || 0, goal: g.daily_goal, hit: (b.valid || 0) >= g.daily_goal };
+      valid: b.valid || 0, repeated: b.repeated || 0, approved: b.approved || 0, goal: g.daily_goal, hit: (b.valid || 0) >= g.daily_goal };
   }).sort((a, b) => (b.group_active - a.group_active) || (b.valid - a.valid) || String(a.sender_name).localeCompare(String(b.sender_name), 'pt-BR'));
 
   const outGroups = groups.map((g) => {
@@ -356,6 +357,7 @@ async function overview(dayStr, origin) {
     stats: {
       valid: activeBoard.reduce((a, b) => a + b.valid, 0),
       repeated: activeBoard.reduce((a, b) => a + b.repeated, 0),
+      approved: activeBoard.reduce((a, b) => a + b.approved, 0),
       girls: activeBoard.length, girlsHit: activeBoard.filter((b) => b.hit).length,
       groups: active.length, groupsHit: active.filter((g) => g.hit).length,
     },
