@@ -175,11 +175,18 @@ function ready() {
   return readyPromise;
 }
 
-async function getSettings() {
+// Todos os ajustes, inclusive as marcas internas (last_summary, quiet_queue...). Usado pelas tarefas automáticas.
+async function getAllSettings() {
   const rows = await D.all('SELECT key, value FROM settings');
   const s = { ...DEFAULT_SETTINGS };
   for (const r of rows) s[r.key] = r.value;
   s.weekly_goal = Math.max(1, parseInt(s.weekly_goal, 10) || 140);
+  return s;
+}
+
+// Ajustes para mostrar na tela (sem as marcas internas)
+async function getSettings() {
+  const s = await getAllSettings();
   delete s.tiers_seeded;
   delete s.gr_renamed;
   delete s.quiet_queue; delete s.last_summary; delete s.last_reminder; delete s.closing_started;
@@ -190,4 +197,4 @@ async function setSetting(key, value) {
   await D.run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, String(value));
 }
 
-module.exports = { D, ready, getSettings, setSetting };
+module.exports = { D, ready, getSettings, getAllSettings, setSetting };
