@@ -69,3 +69,13 @@ src/util.js     senhas, cálculo da semana, leitura de links do Instagram
 public/         páginas, estilo preto e dourado, águia animada (SVG original)
 test/e2e.js     teste do fluxo completo
 ```
+
+
+## Escritório GR (painel virtual)
+
+O sistema pode mandar um resumo dos números (aprovados, para avaliar, quem bateu a meta, ranking, prospects do dia, influ postando) para o Escritório GR a cada 3 minutos. Para ligar, defina no Render:
+
+- `SUPABASE_URL`: `https://gnhfbprknituwgtwfzxu.supabase.co`
+- `SUPABASE_SERVICE_KEY`: a chave *service_role* do projeto (Supabase › Project Settings › API keys). Ela fica só no Render; nunca no código.
+
+O envio grava uma única linha na tabela `metas_painel`. Sem essas variáveis, nada muda.

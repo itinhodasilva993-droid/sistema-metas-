@@ -763,6 +763,7 @@ if (require.main === module) {
     if (await needsSetup()) console.log(`  Primeiro acesso: abra /setup para criar a conta ADM.\n`);
     Jobs.start(weeklyRanking, weekLabel);
     INF.start();
+    require('./painel-sync').start(weeklyRanking, weekLabel);
   }).catch((e) => {
     console.error('  ✖ Falha ao conectar no banco de dados (tento de novo em 30s):', e && e.message ? e.message : e);
     setTimeout(boot, 30000);
