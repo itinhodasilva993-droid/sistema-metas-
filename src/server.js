@@ -688,6 +688,9 @@ app.get('/api/admin/whatsapp/profiles', requireAdmin, async (req, res) => res.js
 app.patch('/api/admin/whatsapp/groups/:id', requireAdmin, async (req, res) => waSend(res, await WA.updateGroup(parseInt(req.params.id, 10), req.body)));
 app.delete('/api/admin/whatsapp/groups/:id', requireAdmin, async (req, res) => waSend(res, await WA.deleteGroup(parseInt(req.params.id, 10))));
 app.post('/api/admin/whatsapp/profiles/:id/status', requireAdmin, async (req, res) => waSend(res, await WA.setStatus(parseInt(req.params.id, 10), (req.body || {}).status, req.user.id)));
+app.post('/api/admin/whatsapp/groups', requireAdmin, async (req, res) => waSend(res, await WA.createGroup(req.body)));
+app.post('/api/admin/whatsapp/groups/adopt', requireAdmin, async (req, res) => waSend(res, await WA.adoptGroup(String((req.body || {}).chat_id || ''))));
+app.post('/api/admin/whatsapp/profiles', requireAdmin, async (req, res) => waSend(res, await WA.addProfiles(req.body)));
 app.delete('/api/admin/whatsapp/profiles/:id', requireAdmin, async (req, res) => waSend(res, await WA.deleteProfile(parseInt(req.params.id, 10))));
 app.post('/api/admin/whatsapp/token', requireAdmin, async (req, res) => {
   if (process.env.WHATSAPP_WEBHOOK_TOKEN) return bad(res, 'A senha está fixa no Render (WHATSAPP_WEBHOOK_TOKEN). Troque por lá.');

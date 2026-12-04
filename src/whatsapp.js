@@ -50,6 +50,8 @@ function ensureSchema() {
   if (!schemaReady) {
     schemaReady = (async () => {
       for (const s of SCHEMA) await D.run(s);
+      // v41: nome que o grupo tem no WhatsApp agora (pode ser diferente do nome editado no painel)
+      try { await D.run('ALTER TABLE wa_groups ADD COLUMN wa_name TEXT'); } catch { /* já existe */ }
       // uma vez só: desliga grupos de relatório que já tinham ligado sozinhos
       const done = await D.get("SELECT value FROM settings WHERE key = 'wa_report_off'");
       if (!done) {
@@ -90,7 +92,7 @@ function sameSecret(a, b) {
 }
 
 // ---------------- Achar perfis do Instagram no texto ----------------
-const LINK_RE = /(?:https?:\/\/)?(?:www\.|m\.)?(?:instagram\.com|instagr\.am)\/[^\s<>"')\]]+/gi;
+const LINK_RE = /(?<![a-zA-Z0-9.-])(?:https?:\/\/)?(?:www\.|m\.)?(?:instagram\.com|instagr\.am)\/[^\s<>"')\]]+/gi;
 // @perfil no começo ou depois de espaço/pontuação (não pega e-mail como maria@gmail.com)
 const AT_RE = /(^|[^a-zA-Z0-9._@])@([a-zA-Z0-9._]{1,30})/g;
 
@@ -159,6 +161,18 @@ function generic(body) {
   const at = r.at ? (r.at < 1e12 ? r.at * 1000 : r.at) : Date.now();
   return { isGroup: r.isGroup, fromMe: r.fromMe, chatId: r.chatId, chatName: r.chatName, senderName: r.senderName,
     senderPhone: String(r.senderPhone).split('@')[0], messageId: r.messageId, at, text: [...new Set(r.texts)].join('\n') };
+}
+
+// Procura links do Instagram em QUALQUER campo da mensagem (ex.: prévia de link que a Z-API manda num campo "url"/"link"),
+// sem pegar endereço de imagem (cdninstagram.com / fbcdn).
+function allInstagramText(body) {
+  const out = [];
+  walk(body, (k, v) => {
+    if (typeof v !== 'string' || v.length > 5000) return;
+    if (/thumb|image|photo|picture|avatar|icon/.test(k)) return;
+    if (v.match(LINK_RE)) out.push(v);
+  });
+  return out.join('\n');
 }
 
 function normalize(body) {
@@ -242,6 +256,20 @@ async function handleMessage(body) {
   } catch { /* */ }
   return r;
 }
+// Grupos que mandaram mensagem mas não foram guardados (nome fora do padrão): guarda só o NOME e a hora,
+// para o ADM ver na aba e ligar se for um grupo das meninas com nome diferente. Nada da conversa é guardado.
+async function noteOtherGroup(m, reason) {
+  try {
+    const row = await D.get("SELECT value FROM settings WHERE key = 'wa_other_groups'");
+    let list = []; try { list = row ? JSON.parse(row.value) : []; } catch { /* */ }
+    const i = list.findIndex((x) => x.chat_id === m.chatId);
+    const item = { chat_id: m.chatId, name: (m.chatName || '').slice(0, 80), at: Date.now(), reason, count: i >= 0 ? (list[i].count || 0) + 1 : 1 };
+    if (i >= 0) list.splice(i, 1);
+    list.unshift(item);
+    await D.run("INSERT INTO settings (key, value) VALUES ('wa_other_groups', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", JSON.stringify(list.slice(0, 15)));
+  } catch { /* */ }
+}
+
 async function handleInner(body) {
   const m = normalize(body);
   if (!m) return { ignored: 'mensagem vazia' };
@@ -249,28 +277,40 @@ async function handleInner(body) {
   if (!m.isGroup || m.newsletter) return { ignored: 'conversa privada' };
   if (m.fromMe) return { ignored: 'mensagem do próprio número' };
   if (!m.chatId) return { ignored: 'sem grupo' };
-  const found = extractHandles(m.text);
-  if (!found.length) return { ignored: 'sem perfil do Instagram' };
 
   const now = Date.now();
   // só aceita horário razoável (evita datas estranhas); senão usa a hora de agora
   const at = Math.abs(m.at - now) < 3 * 86400000 ? m.at : now;
+  // v41: o grupo "Prospect da ..." aparece no painel na PRIMEIRA mensagem (mesmo sem @), não só quando chega um perfil
   let group = await D.get('SELECT * FROM wa_groups WHERE chat_id = ?', m.chatId);
   if (!group) {
     // Só os grupos "Prospect da ..." contam. Eles entram ligados sozinhos.
-    // Grupo com outro nome (família, amigos...) nem é guardado. Sem nome conhecido: entra desligado (dá pra ligar à mão).
-    if (m.chatName && !isProspectGroup(m.chatName)) return { ignored: 'grupo fora do padrão "Prospect da ..."' };
-    await D.run('INSERT OR IGNORE INTO wa_groups (chat_id, name, active, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?)',
-      m.chatId, (m.chatName || 'Grupo ' + m.chatId.replace(/[-@].*$/, '').slice(-6)).slice(0, 80), m.chatName ? 1 : 0, now, now);
+    // Grupo com outro nome (família, amigos...) não é guardado (só o nome fica na lista "outros grupos").
+    if (m.chatName && !isProspectGroup(m.chatName)) {
+      await noteOtherGroup(m, 'nome fora do padrão "Prospect da ..."');
+      return { ignored: 'grupo fora do padrão "Prospect da ..."' };
+    }
+    // grupo criado à mão no painel com o mesmo nome: passa a ser este grupo do WhatsApp
+    const manual = m.chatName ? (await D.all("SELECT * FROM wa_groups WHERE chat_id LIKE 'manual-%'")).find((g) => plain(g.name).trim() === plain(m.chatName).trim()) : null;
+    if (manual) {
+      await D.run('UPDATE wa_groups SET chat_id = ?, wa_name = ?, last_seen_at = ? WHERE id = ?', m.chatId, m.chatName.slice(0, 80), now, manual.id);
+    } else {
+      await D.run('INSERT OR IGNORE INTO wa_groups (chat_id, name, wa_name, active, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)',
+        m.chatId, (m.chatName || 'Grupo ' + m.chatId.replace(/[-@].*$/, '').slice(-6)).slice(0, 80), m.chatName ? m.chatName.slice(0, 80) : null, m.chatName ? 1 : 0, now, now);
+    }
     group = await D.get('SELECT * FROM wa_groups WHERE chat_id = ?', m.chatId);
   } else {
-    if (m.chatName && !group.custom_name && m.chatName !== group.name) {
+    const waName = m.chatName ? m.chatName.slice(0, 80) : null;
+    if (waName && !group.custom_name && waName !== group.name) {
       // o nome de verdade chegou: se for "Prospect", liga sozinho (se ainda estava com nome provisório "Grupo 123...")
-      const turnOn = !group.active && /^Grupo \w+$/.test(group.name) && isProspectGroup(m.chatName);
-      await D.run('UPDATE wa_groups SET name = ?, last_seen_at = ?' + (turnOn ? ', active = 1' : '') + ' WHERE id = ?', m.chatName.slice(0, 80), now, group.id);
+      const turnOn = !group.active && /^Grupo \w+$/.test(group.name) && isProspectGroup(waName);
+      await D.run('UPDATE wa_groups SET name = ?, wa_name = ?, last_seen_at = ?' + (turnOn ? ', active = 1' : '') + ' WHERE id = ?', waName, waName, now, group.id);
       group = await D.get('SELECT * FROM wa_groups WHERE id = ?', group.id);
-    } else await D.run('UPDATE wa_groups SET last_seen_at = ? WHERE id = ?', now, group.id);
+    } else await D.run('UPDATE wa_groups SET last_seen_at = ?' + (waName ? ', wa_name = ?' : '') + ' WHERE id = ?', ...(waName ? [now, waName, group.id] : [now, group.id]));
   }
+  let found = extractHandles(m.text);
+  if (!found.length) found = extractHandles(allInstagramText(body));
+  if (!found.length) return { ignored: 'sem perfil do Instagram', group: group.name };
   if (!group.active) return { ignored: 'grupo desligado', group: group.name };
 
   const msgId = m.messageId || 'h' + crypto.createHash('sha1').update(`${m.chatId}|${m.senderPhone}|${m.at}|${m.text}`).digest('hex');
@@ -315,7 +355,7 @@ const senderKey = 'COALESCE(NULLIF(w.sender_phone, \'\'), w.sender_name)';
 async function overview(dayStr, origin) {
   await ensureSchema();
   const r = dayRange(dayStr);
-  const groups = await D.all('SELECT id, chat_id, name, daily_goal, active, created_at, last_seen_at FROM wa_groups ORDER BY active DESC, name COLLATE NOCASE');
+  const groups = await D.all('SELECT id, chat_id, name, wa_name, daily_goal, active, created_at, last_seen_at FROM wa_groups ORDER BY active DESC, name COLLATE NOCASE');
   // quem mandou no dia (e quem mandou nos últimos 14 dias nos grupos ligados aparece com 0)
   const rows = await D.all(`SELECT w.group_id, ${senderKey} AS sk, MAX(w.sender_name) AS sender_name, MAX(w.sender_phone) AS sender_phone,
       SUM(CASE WHEN w.repeated = 0 THEN 1 ELSE 0 END) AS valid, SUM(w.repeated) AS repeated,
@@ -338,7 +378,7 @@ async function overview(dayStr, origin) {
     const people = list.filter((b) => b.group_id === g.id);
     const valid = people.reduce((a, b) => a + b.valid, 0);
     const target = g.daily_goal * Math.max(1, people.length);
-    return { id: g.id, name: g.name, daily_goal: g.daily_goal, active: !!g.active, last_seen_at: g.last_seen_at,
+    return { id: g.id, name: g.name, wa_name: g.wa_name || null, manual: /^manual-/.test(g.chat_id), daily_goal: g.daily_goal, active: !!g.active, last_seen_at: g.last_seen_at,
       valid, repeated: people.reduce((a, b) => a + b.repeated, 0), people: people.length, peopleHit: people.filter((b) => b.hit).length,
       target, hit: people.length > 0 && people.every((b) => b.hit) };
   });
@@ -349,8 +389,13 @@ async function overview(dayStr, origin) {
   let last = null; try { last = lastPayload ? JSON.parse(lastPayload.value) : null; } catch { /* */ }
   const lastGroupPayload = await D.get("SELECT value FROM settings WHERE key = 'wa_last_group_payload'");
   let lastGroup = null; try { lastGroup = lastGroupPayload ? JSON.parse(lastGroupPayload.value) : null; } catch { /* */ }
+  const otherRow = await D.get("SELECT value FROM settings WHERE key = 'wa_other_groups'");
+  let others = []; try { others = otherRow ? JSON.parse(otherRow.value) : []; } catch { /* */ }
+  const known = new Set(groups.map((g) => g.chat_id));
+  others = others.filter((o) => !known.has(o.chat_id));
   const token = await webhookToken();
   return {
+    otherGroups: others,
     day: r.day,
     today: dayRange().day,
     webhook: { url: `${origin}/webhook/whatsapp?token=${token}`, fromEnv: !!process.env.WHATSAPP_WEBHOOK_TOKEN, lastHit: lastHit ? Number(lastHit.value) : null, last, lastGroup },
@@ -402,6 +447,63 @@ async function updateGroup(id, body) {
   return { ok: true };
 }
 
+/** Liga um grupo que estava na lista "outros grupos" (nome fora do padrão). */
+async function adoptGroup(chatId) {
+  await ensureSchema();
+  const row = await D.get("SELECT value FROM settings WHERE key = 'wa_other_groups'");
+  let list = []; try { list = row ? JSON.parse(row.value) : []; } catch { /* */ }
+  const o = list.find((x) => x.chat_id === chatId);
+  if (!o) return { error: 'Grupo não encontrado.', code: 404 };
+  const now = Date.now();
+  await D.run('INSERT OR IGNORE INTO wa_groups (chat_id, name, wa_name, active, created_at, last_seen_at) VALUES (?, ?, ?, 1, ?, ?)',
+    o.chat_id, (o.name || 'Grupo ' + o.chat_id.replace(/[-@].*$/, '').slice(-6)).slice(0, 80), o.name || null, now, o.at || now);
+  await D.run('UPDATE wa_groups SET active = 1 WHERE chat_id = ?', o.chat_id);
+  return { ok: true };
+}
+
+/** Cria um grupo à mão (ex.: "Prospect da Ana") para lançar perfis que não chegaram pelo bot.
+ *  Quando a primeira mensagem desse grupo chegar pelo WhatsApp com o mesmo nome, ele vira o grupo de verdade. */
+async function createGroup(body) {
+  await ensureSchema();
+  const name = String((body || {}).name || '').trim().slice(0, 80);
+  if (!name) return { error: 'Informe o nome do grupo.' };
+  const dup = (await D.all('SELECT id, name FROM wa_groups')).find((g) => plain(g.name).trim() === plain(name).trim());
+  if (dup) return { ok: true, id: dup.id, existed: true };
+  const now = Date.now();
+  const chatId = 'manual-' + crypto.randomBytes(6).toString('hex');
+  await D.run('INSERT INTO wa_groups (chat_id, name, custom_name, active, created_at, last_seen_at) VALUES (?, ?, 0, 1, ?, ?)', chatId, name, now, now);
+  return { ok: true, id: (await D.get('SELECT id FROM wa_groups WHERE chat_id = ?', chatId)).id };
+}
+
+/** Lança à mão os perfis que mandaram no grupo e não entraram (cola os links/@, um ou vários). */
+async function addProfiles(body) {
+  await ensureSchema();
+  const b = body || {};
+  const groupId = parseInt(b.group_id, 10);
+  const g = await D.get('SELECT * FROM wa_groups WHERE id = ?', groupId);
+  if (!g) return { error: 'Escolha o grupo.' };
+  // aceita link, @perfil ou só o nome do perfil (um por linha, ou separados por espaço/vírgula)
+  const tokens = String(b.text || '').split(/[\s,;]+/).filter(Boolean).map((t) => (/instagr/i.test(t) || t.startsWith('@') ? t : '@' + t));
+  const found = extractHandles(tokens.join(' '));
+  if (!found.length) return { error: 'Não achei nenhum perfil. Cole o link do Instagram ou o @.' };
+  const sender = String(b.sender_name || '').trim().slice(0, 80) || 'Lançado à mão';
+  let at = Date.now();
+  if (b.day && /^\d{4}-\d{2}-\d{2}$/.test(b.day) && b.day !== dayRange().day) at = dayRange(b.day).start + 12 * 3600000;
+  const msgId = 'manual-' + crypto.randomBytes(6).toString('hex');
+  // mesma menina que já mandou pelo bot: usa o número dela, pra somar no mesmo placar
+  const known = await D.get("SELECT sender_phone FROM wa_profiles WHERE group_id = ? AND sender_name = ? COLLATE NOCASE AND sender_phone IS NOT NULL AND sender_phone <> '' ORDER BY created_at DESC LIMIT 1", g.id, sender);
+  const phone = known ? known.sender_phone : null;
+  let saved = 0; const skipped = [];
+  for (const p of found) {
+    const same = await D.get('SELECT 1 FROM wa_profiles WHERE group_id = ? AND handle = ? AND created_at >= ? AND created_at < ?', g.id, p.handle, dayRange(b.day).start, dayRange(b.day).end);
+    if (same) { skipped.push(p.handle); continue; }
+    const ins = await D.run(`INSERT OR IGNORE INTO wa_profiles (group_id, handle, url, sender_name, sender_phone, message_id, created_at, repeated, repeat_note)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 0, NULL)`, g.id, p.handle, p.url, sender, phone, msgId, at);
+    if (ins.changes) saved++;
+  }
+  return { ok: true, saved, skipped };
+}
+
 async function deleteGroup(id) {
   await ensureSchema();
   await D.run('DELETE FROM wa_profiles WHERE group_id = ?', id);
@@ -426,4 +528,5 @@ async function deleteProfile(id) {
 module.exports = {
   ensureSchema, webhookToken, rotateToken, sameSecret, extractHandles, normalize, handleMessage,
   overview, profiles, updateGroup, isProspectGroup, deleteGroup, setStatus, deleteProfile, STATUSES,
+  adoptGroup, createGroup, addProfiles,
 };
