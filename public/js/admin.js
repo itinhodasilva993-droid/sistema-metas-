@@ -424,6 +424,8 @@
     $('#wa-next').addEventListener('click', () => { waState.day = shiftDay($('#wa-day').value, 1); loadWhatsApp(); });
     $('#wa-today').addEventListener('click', () => { waState.day = ''; loadWhatsApp(); });
     ['#wa-f-group', '#wa-f-status'].forEach((s) => $(s).addEventListener('change', loadWaProfiles));
+    $('#wa-new-group').addEventListener('click', newWaGroup);
+    $('#wa-add-manual').addEventListener('click', () => addWaManual());
   }
   async function loadWhatsApp() {
     let d;
@@ -441,6 +443,7 @@
       ['Grupos na meta', `${st.groupsHit}/${st.groups}`, 'todas do grupo bateram', '👥'],
     ].map(([k, v, s, i]) => `<div class="card stat"><div class="ico">${A.ic(i)}</div><div class="k">${k}</div><div class="v gold-text">${v}</div><div class="s">${s}</div></div>`).join('');
     renderWaGroups(d);
+    renderWaOthers(d);
     renderWaBoard(d);
     const sel = $('#wa-f-group'); const cur = sel.value;
     sel.innerHTML = '<option value="">Todos os grupos</option>' + d.groups.map((g) => `<option value="${g.id}">${esc(g.name)}${g.active ? '' : ' (desligado)'}</option>`).join('');
@@ -457,7 +460,7 @@
         <ol>
           <li>Na Z-API, crie uma instância e leia o QR code com o seu WhatsApp (Aparelhos conectados → Conectar aparelho).</li>
           <li>Em <b>Webhooks</b>, cole o endereço abaixo no campo <b>"Ao receber"</b> e salve.</li>
-          <li>Só contam os grupos com nome <b>"Prospect da ..."</b>. Eles aparecem aqui <b>ligados</b> sozinhos no primeiro @. Os outros grupos (família, amigos) são ignorados.</li>
+          <li>Só contam os grupos com nome <b>"Prospect da ..."</b>. Eles aparecem aqui <b>ligados</b> sozinhos na primeira mensagem. Os outros grupos (família, amigos) são ignorados.</li>
         </ol>
         <p class="muted" style="margin:12px 0 6px">Endereço do webhook (funciona como senha, não mande pra ninguém):</p>
         <div class="row"><div class="cred grow" id="wa-url">${esc(w.url)}</div>
@@ -481,7 +484,9 @@
       const pct = g.target ? Math.min(100, Math.round((g.valid / g.target) * 100)) : 0;
       return `<div class="wa-group ${g.active ? '' : 'off'}" data-id="${g.id}">
         <div class="wa-g-top"><div style="min-width:0"><div class="wa-g-name">${esc(g.name)}</div>
-          <div class="wa-g-sub">${g.active ? `${g.valid}/${g.target} hoje · meta ${g.daily_goal} por menina · ${g.peopleHit}/${g.people} bateram` : 'Desligado: não conta nada'}</div></div>
+          <div class="wa-g-sub">${g.active ? `${g.valid}/${g.target} hoje · meta ${g.daily_goal} por menina · ${g.peopleHit}/${g.people} bateram` : 'Desligado: não conta nada'}</div>
+          ${g.wa_name && g.wa_name !== g.name ? `<div class="wa-g-sub">No WhatsApp: <b>${esc(g.wa_name)}</b></div>` : ''}
+          ${g.manual ? '<div class="wa-g-sub">Criado à mão · liga sozinho no 1º recado do grupo no WhatsApp</div>' : ''}</div>
           <div class="wa-g-btns">${g.active ? '' : '<button class="btn btn-gold btn-sm" data-on>Ligar</button>'}<button class="btn btn-ghost btn-sm" data-edit>Editar</button></div></div>
         ${g.active ? `<div class="pbar ${g.hit ? 'green' : ''}"><i style="width:${pct}%"></i></div>` : ''}</div>`;
     }).join('');
@@ -492,6 +497,55 @@
         try { await api('/api/admin/whatsapp/groups/' + g.id, { method: 'PATCH', body: { active: true } }); toast('Grupo ligado ✔ A partir de agora os perfis contam.', 'ok'); loadWhatsApp(); } catch (e) { toast(e.message, 'err'); }
       });
       el.querySelector('[data-edit]').addEventListener('click', () => editWaGroup(g));
+    });
+  }
+  function renderWaOthers(d) {
+    const box = $('#wa-others');
+    const list = d.otherGroups || [];
+    if (!list.length) { box.innerHTML = ''; return; }
+    box.innerHTML = `<details class="mt"><summary>Outros grupos que mandaram mensagem (${list.length}) · não contam</summary>
+      <p class="muted" style="margin:8px 0">Só o nome fica guardado, nada da conversa. Se algum for das meninas com nome diferente, toque em Ligar.</p>
+      ${list.map((o) => `<div class="wa-group off" data-chat="${esc(o.chat_id)}"><div class="wa-g-top"><div style="min-width:0">
+        <div class="wa-g-name">${esc(o.name || 'Sem nome')}</div><div class="wa-g-sub">${ago(o.at)} · ${o.count || 1} mensagem(ns)</div></div>
+        <div class="wa-g-btns"><button class="btn btn-gold btn-sm" data-adopt>Ligar</button></div></div></div>`).join('')}</details>`;
+    box.querySelectorAll('[data-adopt]').forEach((b) => b.addEventListener('click', async () => {
+      try { await api('/api/admin/whatsapp/groups/adopt', { method: 'POST', body: { chat_id: b.closest('[data-chat]').dataset.chat } }); toast('Grupo ligado ✔', 'ok'); loadWhatsApp(); } catch (e) { toast(e.message, 'err'); }
+    }));
+  }
+  function newWaGroup() {
+    modal(`<h2>Novo grupo</h2><p class="muted" style="margin-top:-6px">Use se um grupo "Prospect da ..." ainda não apareceu. Quando chegar o 1º recado desse grupo no WhatsApp com o mesmo nome, ele passa a contar sozinho.</p><div class="alert err" data-err></div>
+      <form data-f><div class="field"><label>Nome do grupo (igual ao do WhatsApp)</label><input class="input" name="name" placeholder="Prospect da Ana" required maxlength="80"></div>
+        <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancelar</button><button class="btn btn-gold">Criar</button></div></form>`, {
+      onOpen: (m, close) => {
+        const f = m.querySelector('[data-f]');
+        f.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          try { const r = await api('/api/admin/whatsapp/groups', { method: 'POST', body: { name: f.elements.name.value } }); close(); toast(r.existed ? 'Esse grupo já existe.' : 'Grupo criado ✔', 'ok'); await loadWhatsApp(); }
+          catch (ex) { const er = m.querySelector('[data-err]'); er.textContent = ex.message; er.classList.add('show'); }
+        });
+      },
+    });
+  }
+  function addWaManual() {
+    const d = waState.data || { groups: [] };
+    if (!d.groups.length) { toast('Crie o grupo primeiro (+ Grupo).', 'err'); return; }
+    const cur = $('#wa-f-group').value;
+    modal(`<h2>Lançar perfis à mão</h2><p class="muted" style="margin-top:-6px">Para os links que mandaram no grupo e não entraram. Entram no dia que está aberto (${esc(waState.day)}).</p><div class="alert err" data-err></div>
+      <form data-f>
+        <div class="field"><label>Grupo</label><select class="input" name="group_id">${d.groups.map((g) => `<option value="${g.id}" ${String(g.id) === cur ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></div>
+        <div class="field"><label>Quem mandou</label><input class="input" name="sender_name" placeholder="Ex.: Lariih" maxlength="80" required></div>
+        <div class="field"><label>Links ou @ (um por linha)</label><textarea class="input" name="text" rows="5" placeholder="@thaiane__carvalho20&#10;https://instagram.com/grazielly_santos_19" required></textarea></div>
+        <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancelar</button><button class="btn btn-gold">Lançar</button></div></form>`, {
+      onOpen: (m, close) => {
+        const f = m.querySelector('[data-f]');
+        f.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          try {
+            const r = await api('/api/admin/whatsapp/profiles', { method: 'POST', body: { group_id: f.elements.group_id.value, sender_name: f.elements.sender_name.value, text: f.elements.text.value, day: waState.day } });
+            close(); toast(`${r.saved} perfil(is) lançado(s) ✔${r.skipped.length ? ` · ${r.skipped.length} já estava(m) lá` : ''}`, 'ok'); loadWhatsApp();
+          } catch (ex) { const er = m.querySelector('[data-err]'); er.textContent = ex.message; er.classList.add('show'); }
+        });
+      },
     });
   }
   function editWaGroup(g) {
