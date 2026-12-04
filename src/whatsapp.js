@@ -171,6 +171,8 @@ function allInstagramText(body) {
     if (typeof v !== 'string' || v.length > 5000) return;
     if (/thumb|image|photo|picture|avatar|icon/.test(k)) return;
     if (v.match(LINK_RE)) out.push(v);
+    // título da prévia: "Nome (@perfil) • perfil do Instagram" / "Name (@user) • Instagram profile"
+    else if (/\(@[a-zA-Z0-9._]{1,30}\)[^\n]{0,12}(instagram|perfil)/i.test(v)) out.push((v.match(/\(@[a-zA-Z0-9._]{1,30}\)/) || [''])[0].replace(/[()]/g, ' '));
   });
   return out.join('\n');
 }
