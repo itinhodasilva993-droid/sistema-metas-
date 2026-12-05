@@ -34,8 +34,26 @@ const readQueue = async () => {
   try { const q = JSON.parse((r && r.value) || '[]'); return Array.isArray(q) ? q : []; } catch { return []; }
 };
 
+// v43: avisos dos grupos do WhatsApp juntam por grupo (no máximo 1 aviso por grupo a cada 2 min)
+const WA_EVERY_MS = 2 * 60000;
+const waLast = new Map(); // título -> { at, pending, timer }
+function waCoalesce(title, url, count) {
+  const st = waLast.get(title) || { at: 0, pending: 0, timer: null };
+  waLast.set(title, st);
+  st.pending += count;
+  const fire = () => {
+    st.timer = null; st.at = Date.now();
+    const n = st.pending; st.pending = 0;
+    if (n > 0) sendEach([{ who: '', handle: '', title, url, body: n > 1 ? `${n} perfis novos` : '' }]);
+  };
+  const wait = st.at + WA_EVERY_MS - Date.now();
+  if (wait <= 0 && !st.timer) fire();
+  else if (!st.timer) { st.timer = setTimeout(fire, Math.max(0, wait)); st.timer.unref && st.timer.unref(); }
+}
+
 async function adminNewProfiles(who, handles, opts = {}) {
   const s = await getSettings();
+  if (opts.silent) return; // perfis recuperados de mensagens antigas: entram no painel sem aviso
   const items = handles.map((h) => ({ who, handle: typeof h === 'string' ? h : h.handle, note: (h && h.note) || '', title: opts.title || '', url: opts.url || '', ...(opts.body !== undefined ? { body: opts.body } : {}) }));
   if (on(s.quiet_hours) && isQuiet()) {
     await withQueueLock(async () => {
@@ -45,6 +63,7 @@ async function adminNewProfiles(who, handles, opts = {}) {
     });
     return;
   }
+  if (opts.coalesce) { waCoalesce(opts.title, opts.url, items.length); return; }
   await sendEach(items);
 }
 
@@ -71,7 +90,14 @@ async function flushQuiet() {
     return list;
   });
   if (!q.length) return;
-  sendEach(q); // de manhã também chega uma por perfil (em fila, sem travar as outras tarefas)
+  // v43: de manhã chega UM aviso por grupo/tipo com o total (antes era um por perfil e virava enxurrada)
+  const groups = new Map();
+  for (const it of q) {
+    const k = it.title || 'Avaliar perfil 📲';
+    const g = groups.get(k) || { ...it, n: 0 };
+    g.n++; groups.set(k, g);
+  }
+  sendEach([...groups.values()].map((g) => (g.n === 1 ? g : { ...g, body: `${g.n} perfis chegaram de madrugada` })));
 }
 
 async function dailySummary(rankingFn) {

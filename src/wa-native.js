@@ -113,7 +113,8 @@ async function handle(msg, maxAgeMs) {
     if (!jid || !B.isJidGroup(jid) || !msg.message || msg.key.fromMe) return;
     const ts = Number(msg.messageTimestamp && msg.messageTimestamp.toNumber ? msg.messageTimestamp.toNumber() : msg.messageTimestamp) || 0;
     if (maxAgeMs && ts && Date.now() - ts * 1000 > maxAgeMs) return;
-    const r = await WA.handleMessage(toPayload(msg, await subjectOf(jid)));
+    // só avisa no celular mensagem nova de verdade; as recuperadas ao conectar entram caladas
+    const r = await WA.handleMessage(toPayload(msg, await subjectOf(jid)), { silent: !!maxAgeMs });
     if (r && r.saved) log(`${r.saved} perfil(is) de "${r.group}"`);
   } catch (e) { log('erro ao ler mensagem:', e && e.message ? e.message : e); }
 }
