@@ -60,6 +60,8 @@ function ensureSchema() {
         }
         await D.run("INSERT OR IGNORE INTO settings (key, value) VALUES ('wa_report_off', '1')");
       }
+      // v43: junta grupos duplicados (mesmo grupo com id da Z-API "123-group" e do bot próprio "123@g.us")
+      await mergeDuplicateGroups();
       // uma vez só (v39): Prospect deixou de ter "repetido"; os antigos voltam a contar normal
       const noRep = await D.get("SELECT value FROM settings WHERE key = 'wa_no_repeat'");
       if (!noRep) {
@@ -70,6 +72,30 @@ function ensureSchema() {
     schemaReady.catch(() => { schemaReady = null; });
   }
   return schemaReady;
+}
+
+// id do grupo sem o final ("120363...-group" da Z-API e "120363...@g.us" do bot são o mesmo grupo)
+const baseId = (id) => String(id || '').replace(/(-group|@g\.us)$/i, '');
+async function findGroup(chatId) {
+  const exact = await D.get('SELECT * FROM wa_groups WHERE chat_id = ?', chatId);
+  if (exact) return exact;
+  const b = baseId(chatId);
+  if (!b || /^manual-/.test(b)) return null;
+  return D.get('SELECT * FROM wa_groups WHERE chat_id IN (?, ?, ?) ORDER BY id LIMIT 1', b, b + '-group', b + '@g.us');
+}
+async function mergeDuplicateGroups() {
+  const all = await D.all("SELECT id, chat_id, active FROM wa_groups WHERE chat_id NOT LIKE 'manual-%' ORDER BY id");
+  const keep = new Map();
+  for (const g of all) {
+    const b = baseId(g.chat_id);
+    const k = keep.get(b);
+    if (!k) { keep.set(b, g); continue; }
+    // move os perfis para o grupo mais antigo (o mesmo perfil da mesma mensagem não duplica) e apaga o repetido
+    await D.run('UPDATE OR IGNORE wa_profiles SET group_id = ? WHERE group_id = ?', k.id, g.id);
+    await D.run('DELETE FROM wa_profiles WHERE group_id = ?', g.id);
+    if (g.active && !k.active) await D.run('UPDATE wa_groups SET active = 1 WHERE id = ?', k.id);
+    await D.run('DELETE FROM wa_groups WHERE id = ?', g.id);
+  }
 }
 
 // ---------------- Senha do webhook ----------------
@@ -243,10 +269,10 @@ async function markHit() {
 }
 
 /** Processa uma mensagem. Retorna { saved, ignored } para o log/testes. */
-async function handleMessage(body) {
+async function handleMessage(body, opts = {}) {
   await ensureSchema();
   await markHit();
-  const r = await handleInner(body);
+  const r = await handleInner(body, opts);
   // guarda a última mensagem recebida (só o ADM vê) para conferir o formato se algo não funcionar
   try {
     const raw = JSON.stringify(body || {}).slice(0, 3000);
@@ -272,7 +298,7 @@ async function noteOtherGroup(m, reason) {
   } catch { /* */ }
 }
 
-async function handleInner(body) {
+async function handleInner(body, opts = {}) {
   const m = normalize(body);
   if (!m) return { ignored: 'mensagem vazia' };
   if (m.skip) return { ignored: m.skip };
@@ -284,7 +310,7 @@ async function handleInner(body) {
   // só aceita horário razoável (evita datas estranhas); senão usa a hora de agora
   const at = Math.abs(m.at - now) < 3 * 86400000 ? m.at : now;
   // v41: o grupo "Prospect da ..." aparece no painel na PRIMEIRA mensagem (mesmo sem @), não só quando chega um perfil
-  let group = await D.get('SELECT * FROM wa_groups WHERE chat_id = ?', m.chatId);
+  let group = await findGroup(m.chatId);
   if (!group) {
     // Só os grupos "Prospect da ..." contam. Eles entram ligados sozinhos.
     // Grupo com outro nome (família, amigos...) não é guardado (só o nome fica na lista "outros grupos").
@@ -334,7 +360,9 @@ async function handleInner(body) {
   });
   if (notify.length) {
     // aviso no celular do ADM: título = nome do grupo, corpo = quem mandou + @ (respeita o horário de silêncio)
-    require('./jobs').adminNewProfiles(senderName, notify, { title: `${group.name} enviado 📩`, body: '', url: '/admin#whatsapp' }).catch(() => {});
+    require('./jobs').adminNewProfiles(senderName, notify, { title: `${group.name} enviado 📩`, body: '', url: '/admin#whatsapp', coalesce: true,
+      // mensagem antiga (recuperada ao conectar) ou com mais de 10 min: entra sem aviso
+      silent: !!opts.silent || now - at > 10 * 60000 }).catch(() => {});
   }
   return { saved, repeated, group: group.name };
 }
