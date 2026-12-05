@@ -688,6 +688,10 @@ app.get('/api/admin/whatsapp/profiles', requireAdmin, async (req, res) => res.js
 app.patch('/api/admin/whatsapp/groups/:id', requireAdmin, async (req, res) => waSend(res, await WA.updateGroup(parseInt(req.params.id, 10), req.body)));
 app.delete('/api/admin/whatsapp/groups/:id', requireAdmin, async (req, res) => waSend(res, await WA.deleteGroup(parseInt(req.params.id, 10))));
 app.post('/api/admin/whatsapp/profiles/:id/status', requireAdmin, async (req, res) => waSend(res, await WA.setStatus(parseInt(req.params.id, 10), (req.body || {}).status, req.user.id)));
+// Bot próprio (Baileys): QR code na aba Prospects, sem Z-API
+app.get('/api/admin/whatsapp/native', requireAdmin, (req, res) => res.json(require('./wa-native').status()));
+app.post('/api/admin/whatsapp/native/start', requireAdmin, async (req, res) => res.json(await require('./wa-native').begin()));
+app.post('/api/admin/whatsapp/native/logout', requireAdmin, async (req, res) => res.json(await require('./wa-native').logout()));
 app.post('/api/admin/whatsapp/groups', requireAdmin, async (req, res) => waSend(res, await WA.createGroup(req.body)));
 app.post('/api/admin/whatsapp/groups/adopt', requireAdmin, async (req, res) => waSend(res, await WA.adoptGroup(String((req.body || {}).chat_id || ''))));
 app.post('/api/admin/whatsapp/profiles', requireAdmin, async (req, res) => waSend(res, await WA.addProfiles(req.body)));
@@ -767,6 +771,7 @@ if (require.main === module) {
     Jobs.start(weeklyRanking, weekLabel);
     INF.start();
     require('./painel-sync').start(weeklyRanking, weekLabel);
+    require('./wa-native').start();
   }).catch((e) => {
     console.error('  ✖ Falha ao conectar no banco de dados (tento de novo em 30s):', e && e.message ? e.message : e);
     setTimeout(boot, 30000);

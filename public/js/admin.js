@@ -453,10 +453,11 @@
   function renderWaConn(d) {
     const w = d.webhook;
     const recent = w.lastHit && Date.now() - w.lastHit < 6 * 3600000;
-    const state = !w.lastHit ? '<span class="dot wait"></span>Ainda não chegou nenhuma mensagem da Z-API'
+    const state = !w.lastHit ? '<span class="dot wait"></span>Ainda não chegou nenhuma mensagem'
       : `<span class="dot ${recent ? 'on' : 'wait'}"></span>Última mensagem recebida ${ago(w.lastHit)}`;
     $('#wa-conn').innerHTML = `<div class="wa-conn-top"><div><div class="tg-k">Conexão com o WhatsApp</div><div style="margin-top:6px">${state}</div></div></div>
-      <details ${w.lastHit ? '' : 'open'}><summary>Como conectar (endereço do webhook)</summary>
+      <div id="wa-native"></div>
+      <details><summary>Z-API (antigo, pago): endereço do webhook</summary>
         <ol>
           <li>Na Z-API, crie uma instância e leia o QR code com o seu WhatsApp (Aparelhos conectados → Conectar aparelho).</li>
           <li>Em <b>Webhooks</b>, cole o endereço abaixo no campo <b>"Ao receber"</b> e salve.</li>
@@ -471,10 +472,59 @@
         <p class="muted" style="margin:10px 0 6px">${fmtDate(l.at)} · Resultado: <b>${esc(l.result && (l.result.ignored ? 'ignorada (' + l.result.ignored + ')' : `${l.result.saved || 0} perfil(is) salvo(s)`))}</b></p>
         <div class="cred" style="max-height:260px;overflow:auto;font-size:12px">${esc(l.raw)}</div></details>`).join('')}`;
     $('#wa-copy').addEventListener('click', () => A.copy(w.url));
+    loadWaNative();
     const rot = $('#wa-rotate');
     if (rot) rot.addEventListener('click', async () => {
       if (!(await confirmBox('Gerar um endereço novo? O antigo para de funcionar e você vai precisar colar o novo na Z-API.', 'Gerar novo', true))) return;
       try { await api('/api/admin/whatsapp/token', { method: 'POST' }); toast('Endereço novo gerado. Cole na Z-API.', 'ok'); loadWhatsApp(); } catch (e) { toast(e.message, 'err'); }
+    });
+  }
+  // ---- Bot próprio (grátis): QR code ----
+  let waNativeTimer = null;
+  async function loadWaNative() {
+    clearTimeout(waNativeTimer);
+    const box = $('#wa-native'); if (!box) return;
+    let n; try { n = await api('/api/admin/whatsapp/native'); } catch { return; }
+    renderWaNative(n);
+    if (['qr', 'qr_wait', 'connecting', 'reconnecting'].includes(n.status) && $('#view-whatsapp').classList.contains('active')) waNativeTimer = setTimeout(loadWaNative, 3000);
+  }
+  function renderWaNative(n) {
+    const box = $('#wa-native'); if (!box) return;
+    const txt = {
+      open: `<span class="dot on"></span>Bot conectado${n.me ? ` no número <b>${esc(n.me.id)}</b>` : ''}. Os grupos "Prospect da ..." entram sozinhos.`,
+      qr: '<span class="dot wait"></span>Leia o QR code com o WhatsApp do número que está nos grupos',
+      qr_wait: '<span class="dot wait"></span>Gerando o QR code...',
+      connecting: '<span class="dot wait"></span>Conectando...',
+      reconnecting: '<span class="dot wait"></span>Reconectando...',
+      logged_out: '<span class="dot"></span>Desconectado no celular. Clique em Conectar WhatsApp.',
+      error: '<span class="dot"></span>Não conectou. Clique em Conectar WhatsApp de novo.',
+      off: '<span class="dot"></span>Bot desligado. Clique em Conectar WhatsApp.',
+    }[n.status] || n.status;
+    box.innerHTML = `<div class="wa-native" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line, rgba(255,255,255,.08))">
+        <div class="tg-k">Bot próprio (grátis, sem Z-API)</div>
+        <div style="margin-top:6px">${txt}</div>
+        ${n.error && n.status !== 'open' ? `<p class="muted" style="margin:6px 0 0">${esc(n.error)}</p>` : ''}
+        ${n.qr ? `<div style="display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin-top:12px">
+            <img src="${n.qr}" alt="QR code" width="240" height="240" style="background:#fff;border-radius:12px;padding:8px">
+            <ol style="margin:0;padding-left:18px;line-height:1.7">
+              <li>No celular, abra o <b>WhatsApp</b> do número que está nos grupos.</li>
+              <li>Toque em <b>⋮</b> ou <b>Configurações</b> → <b>Aparelhos conectados</b>.</li>
+              <li>Toque em <b>Conectar aparelho</b> e aponte a câmera para este QR.</li>
+            </ol></div>` : ''}
+        <div class="row" style="margin-top:12px">${n.status === 'open'
+          ? '<button class="btn btn-ghost btn-sm" id="wa-n-out">Desconectar</button>'
+          : ['qr', 'qr_wait', 'connecting', 'reconnecting'].includes(n.status) ? '' : '<button class="btn btn-gold btn-sm" id="wa-n-start">Conectar WhatsApp</button>'}</div>
+      </div>`;
+    const st = $('#wa-n-start');
+    if (st) st.addEventListener('click', async () => {
+      st.disabled = true; st.textContent = 'Gerando QR...';
+      try { renderWaNative(await api('/api/admin/whatsapp/native/start', { method: 'POST' })); } catch (e) { toast(e.message, 'err'); }
+      setTimeout(loadWaNative, 1500);
+    });
+    const out = $('#wa-n-out');
+    if (out) out.addEventListener('click', async () => {
+      if (!(await confirmBox('Desconectar o bot do WhatsApp? Os perfis param de entrar até ler o QR de novo.', 'Desconectar', true))) return;
+      try { renderWaNative(await api('/api/admin/whatsapp/native/logout', { method: 'POST' })); } catch (e) { toast(e.message, 'err'); }
     });
   }
   function renderWaGroups(d) {
