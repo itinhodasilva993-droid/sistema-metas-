@@ -747,6 +747,15 @@ app.get('/painel', async (req, res, next) => {
   next();
 }, page('painel.html'));
 
+// Materiais GR: página pública (sem login) com fotos e vídeos guardados no Supabase
+const SB_MAT = 'https://gnhfbprknituwgtwfzxu.supabase.co';
+app.get(['/materiais', '/materiais/'], (req, res, next) => {
+  res.setHeader('Content-Security-Policy',
+    `default-src 'self'; img-src 'self' data: blob: ${SB_MAT}; media-src 'self' blob: ${SB_MAT}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; ` +
+    `font-src 'self' https://fonts.gstatic.com; script-src 'self'; connect-src 'self' ${SB_MAT}; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`);
+  next();
+}, page('materiais.html'));
+
 app.get('/sw.js', (req, res) => { res.set('Cache-Control', 'no-cache'); res.set('Service-Worker-Allowed', '/'); res.sendFile(path.join(PUBLIC, 'sw.js')); });
 app.get('/manifest.webmanifest', (req, res) => { res.type('application/manifest+json'); res.set('Cache-Control', 'no-cache'); res.sendFile(path.join(PUBLIC, 'manifest.webmanifest')); });
 app.use(express.static(PUBLIC, { index: false, maxAge: IS_PROD ? '1h' : 0 }));
