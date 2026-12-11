@@ -12,6 +12,7 @@
  */
 const { D } = require('./db');
 const WA = require('./whatsapp');
+const LOG = require('./wa-log');
 
 let B = null;          // módulo do Baileys (é ESM, carregado com import())
 let sock = null;
@@ -110,7 +111,15 @@ async function subjectOf(jid) {
 async function handle(msg, maxAgeMs) {
   try {
     const jid = msg.key && msg.key.remoteJid;
-    if (!jid || !B.isJidGroup(jid) || !msg.message || msg.key.fromMe) return;
+    if (!jid || !B.isJidGroup(jid)) return;
+    // aviso de sistema (entrou/saiu) recuperado do histórico -> Log dos grupos (os ao vivo vêm pelo aviso cru)
+    if (msg.messageStubType && maxAgeMs) { await LOG.handleStub(msg, await subjectOf(jid), B.WAMessageStubType); return; }
+    if (!msg.message || msg.key.fromMe) return;
+    if (msg.pushName) {
+      const k = msg.key || {};
+      const ph = [k.participantAlt, k.participantPn, k.participant].find((x) => typeof x === 'string' && /@s\.whatsapp\.net$/.test(x));
+      if (ph) LOG.noteName(ph, msg.pushName);
+    }
     const ts = Number(msg.messageTimestamp && msg.messageTimestamp.toNumber ? msg.messageTimestamp.toNumber() : msg.messageTimestamp) || 0;
     if (maxAgeMs && ts && Date.now() - ts * 1000 > maxAgeMs) return;
     // só avisa no celular mensagem nova de verdade; as recuperadas ao conectar entram caladas
@@ -162,6 +171,7 @@ async function connect() {
         await setting('wa_native_on', '1');
         log('conectado como', me && me.id);
         try { const all = await s.groupFetchAllParticipating(); for (const g of Object.values(all)) subjects.set(g.id, g.subject || ''); } catch { /* */ }
+        LOG.setGroups(subjects);
       }
       if (u.connection === 'close') {
         const code = u.lastDisconnect && u.lastDisconnect.error && u.lastDisconnect.error.output ? u.lastDisconnect.error.output.statusCode : 0;
@@ -193,8 +203,17 @@ async function connect() {
       // ao conectar, o WhatsApp manda as mensagens recentes: recupera links dos últimos 2 dias que não entraram
       for (const msg of messages || []) await handle(msg, 2 * 86400000);
     });
-    s.ev.on('groups.update', (list) => { for (const g of list || []) if (g.id && g.subject) subjects.set(g.id, g.subject); });
-    s.ev.on('groups.upsert', (list) => { for (const g of list || []) if (g.id) subjects.set(g.id, g.subject || ''); });
+    s.ev.on('groups.update', (list) => { for (const g of list || []) if (g.id && g.subject) subjects.set(g.id, g.subject); LOG.setGroups(subjects); });
+    s.ev.on('groups.upsert', (list) => { for (const g of list || []) if (g.id) subjects.set(g.id, g.subject || ''); LOG.setGroups(subjects); });
+    // Log dos grupos: aviso cru do WhatsApp (só ele diz se a pessoa entrou PELO LINK)
+    LOG.setResolver(async (lid) => {
+      try { return /@lid$/.test(lid) && s.signalRepository && s.signalRepository.lidMapping ? await s.signalRepository.lidMapping.getPNForLID(lid) : null; } catch { return null; }
+    });
+    s.ws.on('CB:notification', async (node) => {
+      if (s !== sock || !node || !node.attrs || node.attrs.type !== 'w:gp2') return;
+      const n = await LOG.handleNotification(node, await subjectOf(node.attrs.from));
+      if (n) log(`log do grupo: ${n} entrada/saída registrada`);
+    });
   } catch (e) {
     state = { ...state, status: 'error', error: e && e.message ? e.message : String(e) };
     log('erro ao conectar:', state.error);
@@ -240,4 +259,12 @@ function status() {
 // para testes: converte uma mensagem do Baileys no formato que o whatsapp.js entende
 async function payloadFor(msg, subject) { if (!B) B = await import('@whiskeysockets/baileys'); return toPayload(msg, subject); }
 
-module.exports = { start, begin, logout, status, payloadFor };
+/** Lista de grupos em que o número está (para a aba Log dos grupos). */
+async function groups() {
+  if (sock && state.status === 'open') {
+    try { const all = await sock.groupFetchAllParticipating(); for (const g of Object.values(all)) subjects.set(g.id, g.subject || ''); LOG.setGroups(subjects); } catch { /* */ }
+  }
+  return [...subjects.entries()].map(([id, name]) => ({ id, name }));
+}
+
+module.exports = { start, begin, logout, status, payloadFor, groups };

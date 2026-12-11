@@ -696,6 +696,22 @@ app.post('/api/admin/whatsapp/groups', requireAdmin, async (req, res) => waSend(
 app.post('/api/admin/whatsapp/groups/adopt', requireAdmin, async (req, res) => waSend(res, await WA.adoptGroup(String((req.body || {}).chat_id || ''))));
 app.post('/api/admin/whatsapp/profiles', requireAdmin, async (req, res) => waSend(res, await WA.addProfiles(req.body)));
 app.delete('/api/admin/whatsapp/profiles/:id', requireAdmin, async (req, res) => waSend(res, await WA.deleteProfile(parseInt(req.params.id, 10))));
+// Log dos grupos (entradas/saídas dos grupos acompanhados, ex.: Influências e Marketing e GR)
+const LOG = require('./wa-log');
+app.get('/api/admin/grouplog', requireAdmin, async (req, res) => { await require('./wa-native').groups(); res.json(await LOG.overview(req.query, siteOrigin(req))); });
+app.put('/api/admin/grouplog/groups', requireAdmin, async (req, res) => waSend(res, await LOG.setGroup(String((req.body || {}).jid || ''), req.body || {})));
+app.post('/api/admin/grouplog/people', requireAdmin, async (req, res) => waSend(res, await LOG.savePerson(0, req.body || {})));
+app.put('/api/admin/grouplog/people/:id', requireAdmin, async (req, res) => waSend(res, await LOG.savePerson(parseInt(req.params.id, 10), req.body || {})));
+app.delete('/api/admin/grouplog/people/:id', requireAdmin, async (req, res) => waSend(res, await LOG.deletePerson(parseInt(req.params.id, 10))));
+// Página pública do link de convite de cada pessoa: a pessoa digita o WhatsApp e vai para o grupo
+const inviteHits = new Map();
+app.post('/api/entrar/:slug/:key', async (req, res) => {
+  const ip = req.ip || '';
+  const h = inviteHits.get(ip);
+  if (h && h.count >= 15 && Date.now() - h.first < 15 * 60000) return res.status(429).json({ error: 'Muitas tentativas. Espere alguns minutos.' });
+  if (!h || Date.now() - h.first > 15 * 60000) inviteHits.set(ip, { count: 1, first: Date.now() }); else h.count++;
+  waSend(res, await LOG.registerClick(req.params.slug, req.params.key, req.body || {}));
+});
 app.post('/api/admin/whatsapp/token', requireAdmin, async (req, res) => {
   if (process.env.WHATSAPP_WEBHOOK_TOKEN) return bad(res, 'A senha está fixa no Render (WHATSAPP_WEBHOOK_TOKEN). Troque por lá.');
   await WA.rotateToken();
@@ -731,6 +747,15 @@ app.get('/', async (req, res) => {
 });
 app.get('/setup', async (req, res, next) => ((await needsSetup()) ? next() : res.redirect('/login')), page('setup.html'));
 app.get('/recuperar-adm', page('recuperar.html'));
+app.get('/entrar/:slug/:key', async (req, res, next) => {
+  try {
+    const pg = await require('./wa-log').invitePage(req.params.slug, req.params.key);
+    if (!pg) return next();
+    res.setHeader('Cache-Control', 'no-store');
+    res.type('html').send(require('./wa-invite-page')(pg));
+  } catch (e) { next(e); }
+});
+
 app.get('/login', async (req, res, next) => {
   if ((await needsSetup())) return res.redirect('/setup');
   if (req.user) return res.redirect(req.user.role === 'admin' ? '/admin' : '/painel');

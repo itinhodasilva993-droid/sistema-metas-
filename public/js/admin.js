@@ -19,6 +19,7 @@
     config: loadConfig,
     whatsapp: loadWhatsApp,
     influ: loadInflu,
+    grouplog: loadGroupLog,
   };
 
   document.addEventListener('DOMContentLoaded', async () => {
@@ -29,7 +30,7 @@
     await loadUsersQuiet();
     refreshBadge();
     setInterval(refreshBadge, 30000);
-    wireQueue(); wireHistory(); wireRanking(); wireConfig(); wireWhatsApp(); wireInflu();
+    wireQueue(); wireHistory(); wireRanking(); wireConfig(); wireWhatsApp(); wireInflu(); wireGroupLog();
     $('#btn-new-user').addEventListener('click', newUserModal);
   });
 
@@ -934,5 +935,108 @@
       if (!(await confirmBox('Remover esta meta extra?', 'Remover', true))) return;
       await api('/api/admin/tiers/' + b.dataset.del, { method: 'DELETE' }); loadConfig();
     }));
+  }
+
+  // ================= LOG DOS GRUPOS =================
+  const glState = { data: null };
+  const fmtPhone = (p) => {
+    const d = String(p || '');
+    if (/^55\d{10,11}$/.test(d)) { const n = d.slice(4); return `(${d.slice(2, 4)}) ${n.slice(0, n.length - 4)}-${n.slice(-4)}`; }
+    return d ? '+' + d : '';
+  };
+  const who = (x) => {
+    if (!x) return '<span class="muted">—</span>';
+    const name = x.name ? `<b>${esc(x.name)}</b>` : '';
+    const ph = x.phone ? `<span class="muted" style="font-size:12px">${esc(fmtPhone(x.phone))}</span>` : (name ? '' : '<span class="muted">número escondido</span>');
+    return `${name}${name && ph ? '<br>' : ''}${ph}`;
+  };
+  function wireGroupLog() {
+    ['#gl-person', '#gl-group', '#gl-kind', '#gl-days', '#gl-all'].forEach((id) => $(id).addEventListener('change', loadGroupLog));
+    $('#gl-new-person').addEventListener('click', () => personModal(null));
+  }
+  async function loadGroupLog() {
+    const q = new URLSearchParams({ person: $('#gl-person').value, group: $('#gl-group').value, kind: $('#gl-kind').value, days: $('#gl-days').value, all: $('#gl-all').checked ? '1' : '0' });
+    let d; try { d = await api('/api/admin/grouplog?' + q); } catch (e) { toast(e.message, 'err'); return; }
+    glState.data = d;
+    const selP = $('#gl-person'), curP = selP.value;
+    selP.innerHTML = '<option value="">Todas as pessoas</option>' + d.people.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
+    selP.value = d.people.some((p) => String(p.id) === curP) ? curP : '';
+    const selG = $('#gl-group'), curG = selG.value;
+    const on = d.groups.filter((g) => g.on);
+    selG.innerHTML = '<option value="">Todos os grupos</option>' + on.map((g) => `<option value="${esc(g.jid)}">${esc(g.name)}</option>`).join('');
+    selG.value = on.some((g) => g.jid === curG) ? curG : '';
+    renderGlBoard(d); renderGlList(d); renderGlGroups(d); renderGlClicks(d);
+  }
+  function renderGlBoard(d) {
+    $('#gl-board').innerHTML = d.board.map((b) => `<div class="card stat">
+      <div class="k" style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span>${esc(b.name)}</span><button class="btn btn-ghost btn-sm" data-gl-edit="${b.id}">Editar</button></div>
+      <div class="v gold-text">${b.added + b.viaLink}</div>
+      <div class="s">${b.added} adicionou · ${b.viaLink} pelo link${b.removed ? ` · ${b.removed} removeu` : ''}</div>
+      <div class="s" style="margin-top:6px">${b.phone ? esc(fmtPhone(b.phone)) : '<span style="color:#e7a33e">Falta o número do WhatsApp</span>'}</div>
+      ${b.phone ? '' : '<div class="s muted" style="font-size:11px">Sem o número não dá pra saber quem foi adicionado por essa pessoa.</div>'}
+      <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">${d.groups.filter((g) => g.on && g.link).map((g) => `<button class="btn btn-gold btn-sm" style="max-width:100%;white-space:normal;text-align:left" data-gl-copy="${esc(d.origin + '/entrar/' + b.slug + '/' + g.key)}">Copiar link · ${esc(g.name.slice(0, 18))}</button>`).join('') || '<span class="s muted" style="font-size:11px">Cole o link do grupo em "Grupos acompanhados" para ganhar o link próprio.</span>'}</div>
+    </div>`).join('') || '<div class="card muted">Nenhuma pessoa. Clique em + Pessoa.</div>';
+    document.querySelectorAll('[data-gl-edit]').forEach((b) => b.addEventListener('click', () => personModal(d.people.find((p) => String(p.id) === b.dataset.glEdit))));
+    document.querySelectorAll('[data-gl-copy]').forEach((b) => b.addEventListener('click', () => A.copy(b.dataset.glCopy)));
+  }
+  function renderGlList(d) {
+    $('#gl-count').textContent = `${d.total} registro(s)`;
+    const color = { add: '#7bd88f', link: '#e7c766', request: '#9ab4ff', leave: '#aaa', remove: '#ff7b7b' };
+    $('#gl-list').innerHTML = d.events.map((e) => {
+      let by = '<span class="muted">—</span>';
+      if (e.via) by = `Link de <b>${esc(e.via.name)}</b>`;
+      else if (e.kind === 'link') by = '<span class="muted">Link do grupo (não dá pra saber de quem)</span>';
+      if (e.author && (e.kind === 'add' || e.kind === 'request')) by = `${e.via ? by + '<br>' : ''}Adicionado por ${who(e.author)}`;
+      if (e.author && e.kind === 'remove') by = `Removido por ${who(e.author)}`;
+      return `<tr><td>${fmtDate(e.at)}</td><td>${esc(e.group)}</td><td>${who(e.member)}</td>
+        <td><span style="color:${color[e.kind] || '#ccc'};font-weight:600">${esc(e.kindLabel)}</span></td><td>${by}</td></tr>`;
+    }).join('') || `<tr><td colspan="5" class="muted" style="text-align:center;padding:24px">${$('#gl-all').checked ? 'Nada registrado ainda neste período. O log começa a contar a partir de agora.' : 'Nada das pessoas acompanhadas neste período. Marque "Mostrar todo mundo" para ver tudo.'}</td></tr>`;
+  }
+  function renderGlGroups(d) {
+    const box = $('#gl-groups');
+    if (!d.groups.length) { box.innerHTML = '<p class="muted">O bot ainda não listou os grupos. Confira se o WhatsApp está conectado na aba Prospects.</p>'; return; }
+    box.innerHTML = `<p class="muted" style="margin-top:0;font-size:13px">Ligue os grupos que quer acompanhar. "Influências e Marketing" e os grupos que começam com "GR" já ligam sozinhos. O seu número precisa estar no grupo.</p>` +
+      d.groups.map((g) => `<div class="row" style="gap:8px;align-items:center;padding:8px 0;border-top:1px solid rgba(255,255,255,.06);flex-wrap:wrap">
+        <label class="row grow" style="margin:0;gap:8px"><input type="checkbox" class="checkbox" data-gl-on="${esc(g.jid)}" ${g.on ? 'checked' : ''}> <b>${esc(g.name)}</b></label>
+        ${g.on ? `<input class="input" style="flex:1 1 260px" placeholder="Link do grupo: https://chat.whatsapp.com/..." value="${esc(g.link)}" data-gl-link="${esc(g.jid)}">` : ''}
+      </div>`).join('');
+    box.querySelectorAll('[data-gl-on]').forEach((c) => c.addEventListener('change', async () => {
+      try { await api('/api/admin/grouplog/groups', { method: 'PUT', body: { jid: c.dataset.glOn, on: c.checked } }); loadGroupLog(); } catch (e) { toast(e.message, 'err'); }
+    }));
+    box.querySelectorAll('[data-gl-link]').forEach((i) => i.addEventListener('change', async () => {
+      try { await api('/api/admin/grouplog/groups', { method: 'PUT', body: { jid: i.dataset.glLink, link: i.value } }); toast('Link salvo.', 'ok'); loadGroupLog(); } catch (e) { toast(e.message, 'err'); }
+    }));
+  }
+  function renderGlClicks(d) {
+    $('#gl-clicks').innerHTML = d.clicks.length ? `<div class="table-wrap"><table class="wa-table"><thead><tr><th>Quando</th><th>Quem</th><th>Link de</th><th>Entrou?</th></tr></thead><tbody>${d.clicks.map((c) => `<tr>
+      <td>${fmtDate(c.at)}</td><td>${c.name ? `<b>${esc(c.name)}</b><br>` : ''}<span class="muted" style="font-size:12px">${esc(fmtPhone(c.phone))}</span></td>
+      <td>${esc(c.person || '—')}<br><span class="muted" style="font-size:12px">${esc(c.group)}</span></td>
+      <td>${c.joinedAt ? `<span style="color:#7bd88f">Sim</span> <span class="muted" style="font-size:12px">${fmtDate(c.joinedAt)}</span>` : '<span class="muted">Ainda não</span>'}</td></tr>`).join('')}</tbody></table></div>`
+      : '<p class="muted">Ninguém abriu os links ainda. Copie o link de cada pessoa nos cartões lá em cima e mande para ela divulgar.</p>';
+  }
+  function personModal(p) {
+    const close = modal(`<h2>${p ? 'Editar ' + esc(p.name) : 'Nova pessoa'}</h2>
+      <form id="gl-pf">
+        <div class="field"><label>Nome</label><input class="input" name="name" maxlength="40" required value="${esc(p ? p.name : '')}"></div>
+        <div class="field"><label>WhatsApp da pessoa (com DDD)</label><input class="input" name="phone" inputmode="tel" placeholder="19 99999-9999" value="${esc(p && p.phone ? fmtPhone(p.phone) : '')}"><div class="hint">É pelo número que o sistema sabe quem essa pessoa adicionou no grupo.</div></div>
+        <div class="row" style="gap:8px;justify-content:space-between;margin-top:14px">
+          ${p ? '<button type="button" class="btn btn-bad btn-sm" id="gl-pdel">Remover</button>' : '<span></span>'}
+          <button class="btn btn-gold">Salvar</button></div>
+      </form>`);
+    const form = document.getElementById('gl-pf');
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const body = { name: form.elements.name.value, phone: form.elements.phone.value };
+      try {
+        await api('/api/admin/grouplog/people' + (p ? '/' + p.id : ''), { method: p ? 'PUT' : 'POST', body });
+        toast('Salvo.', 'ok'); close(); loadGroupLog();
+      } catch (err) { toast(err.message, 'err'); }
+    });
+    const del = document.getElementById('gl-pdel');
+    if (del) del.addEventListener('click', async () => {
+      close();
+      if (!(await confirmBox(`Remover ${p.name} do log?`, 'Remover', true))) return;
+      try { await api('/api/admin/grouplog/people/' + p.id, { method: 'DELETE' }); loadGroupLog(); } catch (err) { toast(err.message, 'err'); }
+    });
   }
 })();
