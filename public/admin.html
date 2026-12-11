@@ -15,8 +15,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700&family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/css/style.css?v=42">
-<link rel="stylesheet" href="/css/refine.css?v=42">
+<link rel="stylesheet" href="/css/style.css?v=44">
+<link rel="stylesheet" href="/css/refine.css?v=44">
 </head>
 <body data-app-bar data-push>
 <div class="app">
@@ -37,6 +37,7 @@
   <button class="tab" data-view="historico">Histórico</button>
   <button class="tab" data-view="whatsapp">Prospects</button>
   <button class="tab" data-view="influ">Margem das influ</button>
+  <button class="tab" data-view="grouplog">Log dos grupos</button>
   <button class="tab" data-view="config">Metas e ajustes</button>
 </nav>
 <main>
@@ -139,6 +140,30 @@
     </div>
   </section>
 
+  <!-- LOG DOS GRUPOS (só ADM) -->
+  <section class="view" id="view-grouplog">
+    <div class="page-head"><div><h1 class="gold-text">Log dos grupos</h1><p>Quem entrou, quem adicionou e por link de quem, nos grupos marcados. Só você vê esta aba.</p></div>
+      <button class="btn btn-ghost" id="gl-new-person">+ Pessoa</button></div>
+    <div class="grid g-4 stats-grid" id="gl-board"></div>
+    <div class="card mt">
+      <h3 class="wrap-h">Entradas e saídas <span class="h-note" id="gl-count"></span></h3>
+      <div class="toolbar">
+        <select class="input" id="gl-person" style="flex:0 1 200px"><option value="">Todas as pessoas</option></select>
+        <select class="input" id="gl-group" style="flex:0 1 240px"><option value="">Todos os grupos</option></select>
+        <select class="input" id="gl-kind" style="flex:0 1 200px"><option value="">Tudo</option><option value="add">Adicionado</option><option value="link">Entrou pelo link</option><option value="request">Pediu para entrar</option><option value="leave">Saiu</option><option value="remove">Removido</option></select>
+        <select class="input" id="gl-days" style="flex:0 1 150px"><option value="7">7 dias</option><option value="30" selected>30 dias</option><option value="90">90 dias</option><option value="365">1 ano</option></select>
+        <label class="row" style="margin:0;gap:8px;color:var(--muted)"><input type="checkbox" class="checkbox" id="gl-all"> Mostrar todo mundo</label>
+      </div>
+      <div class="table-wrap"><table class="wa-table">
+        <thead><tr><th>Quando</th><th>Grupo</th><th>Pessoa</th><th>O que aconteceu</th><th>Quem trouxe</th></tr></thead>
+        <tbody id="gl-list"></tbody></table></div>
+    </div>
+    <div class="grid g-2 mt">
+      <div class="card"><h3 class="wrap-h">Grupos acompanhados</h3><div id="gl-groups"></div></div>
+      <div class="card"><h3 class="wrap-h">Quem abriu os links de convite <span class="h-note">últimos dias</span></h3><div id="gl-clicks"></div></div>
+    </div>
+  </section>
+
   <!-- CONFIG -->
   <section class="view" id="view-config">
     <div class="page-head"><div><h1 class="gold-text">Metas e ajustes</h1><p>Defina a meta semanal, as metas extras e o recado para a equipe.</p></div></div>
@@ -179,8 +204,8 @@
   <div class="footer">SISTEMA DE METAS</div>
 </main>
 </div>
-<script src="/js/common.js?v=42"></script>
-<script src="/js/pwa.js?v=42"></script>
-<script src="/js/admin.js?v=42"></script>
+<script src="/js/common.js?v=44"></script>
+<script src="/js/pwa.js?v=44"></script>
+<script src="/js/admin.js?v=44"></script>
 </body>
 </html>
