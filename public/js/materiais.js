@@ -297,7 +297,9 @@ function loginDlg() {
     if (!u) { $('#box .msg').textContent = 'Digite seu usuário ou e-mail primeiro.'; return; }
     try {
       if (!u.includes('@')) { u = await api('/rest/v1/rpc/materiais_email_login', { method: 'POST', body: { p_usuario: u } }); if (!u) throw new Error('Usuário não encontrado.'); }
-      await fetch(SB + '/auth/v1/recover?redirect_to=' + encodeURIComponent(location.origin + location.pathname), { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: u }) });
+      const rr = await fetch(SB + '/auth/v1/recover?redirect_to=' + encodeURIComponent(location.origin + location.pathname), { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: u }) });
+      if (rr.status === 429) throw new Error('Já foram pedidos muitos e-mails agora. O limite é de 2 por hora: espere e tente de novo daqui a 1 hora.');
+      if (!rr.ok) throw new Error('Não deu para enviar o e-mail agora. Tente de novo em alguns minutos.');
       $('#box .msg').style.color = 'var(--ok)'; $('#box .msg').textContent = 'Enviamos um link para o seu e-mail. Abra o link e escolha a senha nova.';
     } catch (e) { $('#box .msg').textContent = e.message; }
   };
