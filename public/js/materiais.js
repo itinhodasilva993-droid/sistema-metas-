@@ -86,7 +86,7 @@ async function entrar(email, senha) {
   sess.nome = eq[0].nome; store.set('mgr_sess', sess);
 }
 function sair() { sess = null; store.set('mgr_sess', null); modo(); render(); }
-function modo() { const m = $('#modo'); m.style.display = sess ? 'inline-block' : 'none'; m.textContent = sess ? 'Modo ADM' : ''; $('#equipeBtn').textContent = sess ? 'Sair do modo ADM' : 'Área do ADM'; }
+function modo() { const ts = $('#trocaSenha'); if (ts) ts.style.display = sess ? '' : 'none'; const m = $('#modo'); m.style.display = sess ? 'inline-block' : 'none'; m.textContent = sess ? 'Modo ADM' : ''; $('#equipeBtn').textContent = sess ? 'Sair do modo ADM' : 'Área do ADM'; }
 
 /* ---------- dados ---------- */
 async function carregar() {
@@ -289,8 +289,28 @@ const area = (n, l, v = '') => `<label>${l}<textarea name="${n}" rows="4">${esc(
 
 function loginDlg() {
   dlg(`<h2 class="gt">Área do ADM</h2><p style="color:var(--mute);margin:-6px 0 14px;font-size:14px">Só para o administrador adicionar ou apagar materiais e ideias. Use a conta de ADM do Sistema Agência GR. Quem só vai pegar os materiais não precisa entrar.</p>
-    <form>${campo('email', 'Usuário ou e-mail', '', 'text', 'required autocomplete="username" autocapitalize="none"')}${campo('senha', 'Senha', '', 'password', 'required autocomplete="current-password"')}${rodape('Entrar')}</form>`,
+    <form>${campo('email', 'Usuário ou e-mail', '', 'text', 'required autocomplete="username" autocapitalize="none"')}${campo('senha', 'Senha', '', 'password', 'required autocomplete="current-password"')}${rodape('Entrar')}
+    <button type="button" class="btn s" id="esqueci" style="justify-self:start">Esqueci a senha</button></form>`,
   async (d) => { await entrar(d.email.trim().toLowerCase(), d.senha); fecharDlg(); modo(); render(); toast('Pronto, modo ADM ligado.'); });
+  $('#esqueci').onclick = async () => {
+    let u = $('#box [name=email]').value.trim().toLowerCase();
+    if (!u) { $('#box .msg').textContent = 'Digite seu usuário ou e-mail primeiro.'; return; }
+    try {
+      if (!u.includes('@')) { u = await api('/rest/v1/rpc/materiais_email_login', { method: 'POST', body: { p_usuario: u } }); if (!u) throw new Error('Usuário não encontrado.'); }
+      await fetch(SB + '/auth/v1/recover?redirect_to=' + encodeURIComponent(location.origin + location.pathname), { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: u }) });
+      $('#box .msg').style.color = 'var(--ok)'; $('#box .msg').textContent = 'Enviamos um link para o seu e-mail. Abra o link e escolha a senha nova.';
+    } catch (e) { $('#box .msg').textContent = e.message; }
+  };
+}
+function senhaDlg(tok) {
+  dlg(`<h2 class="gt">Nova senha</h2><form>${campo('s1', 'Senha nova (mínimo 6 caracteres)', '', 'password', 'required minlength="6" autocomplete="new-password"')}${campo('s2', 'Repita a senha nova', '', 'password', 'required minlength="6" autocomplete="new-password"')}${rodape('Salvar senha')}</form>`,
+  async (d) => {
+    if (d.s1 !== d.s2) throw new Error('As duas senhas não estão iguais.');
+    const t = tok || (await token());
+    const r = await fetch(SB + '/auth/v1/user', { method: 'PUT', headers: { apikey: KEY, Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify({ password: d.s1 }) });
+    const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(/same/i.test(j.msg || j.error_code || '') ? 'A senha nova precisa ser diferente da atual.' : traduz(j.msg || j.error_description || r.status));
+    fecharDlg(); toast('Senha trocada. Use a nova senha para entrar.');
+  });
 }
 
 function slug(n) { return norm(n).replace(/[^a-z0-9.]+/g, '-').replace(/^-+|-+$/g, '').slice(-60) || 'arquivo'; }
@@ -444,6 +464,10 @@ let bt; $('#q').oninput = (e) => { clearTimeout(bt); bt = setTimeout(() => { bus
 window.addEventListener('hashchange', () => { filtro = 'tudo'; render(); if (!location.hash) window.scrollTo({ top: 0 }); });
 
 /* ---------- início ---------- */
+$('#trocaSenha').onclick = () => senhaDlg(null);
 sess = store.get('mgr_sess'); modo();
+{ const hp = new URLSearchParams(location.hash.slice(1));
+  if (hp.get('type') === 'recovery' && hp.get('access_token')) { const t = hp.get('access_token'); history.replaceState(null, '', location.pathname); setTimeout(() => senhaDlg(t), 300); }
+  else if (hp.get('error_description')) { history.replaceState(null, '', location.pathname); setTimeout(() => toast('O link expirou. Peça outro em Área do ADM → Esqueci a senha.', true), 300); } }
 carregar().then(render);
 }
