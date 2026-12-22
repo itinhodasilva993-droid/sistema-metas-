@@ -362,7 +362,7 @@
     return `<li class="rank-item ${r.me ? 'me' : ''}">
       <div class="rank-pos ${p}">${r.position}</div>
       <div class="rank-mid"><div class="rank-name"><span class="rn">${esc(r.name)}</span> ${r.me ? '<small>(você)</small>' : ''} ${r.hit ? `<span class="hit-ic" title="Meta batida">${ic('trophy')}</span>` : ''}</div>
-        ${details ? `<div class="rank-det">${r.pending || 0} em avaliação · ${r.rejected || 0} recusados</div>` : ''}
+        ${details ? `<div class="rank-det">${esc(r.note || `${r.pending || 0} em avaliação · ${r.rejected || 0} recusados`)}</div>` : ''}
         <div class="pbar ${r.hit ? 'done' : ''}"><i style="width:${r.percent}%"></i></div></div>
       ${details ? `<div class="rank-tot"><div><span>Total</span><b>${r.approved}<small> de ${r.goal}</small></b></div>
         <div><span>Privados</span><b>${r.approved_private || 0}</b></div></div>`

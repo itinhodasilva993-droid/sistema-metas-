@@ -449,3 +449,16 @@ tr:hover td { background: rgba(255,255,255,.02); }
 .rank-tot b { font-size: 16px; font-weight: 600; color: var(--text); }
 .rank-tot > div + div b { font-size: 14px; }
 @media (max-width: 520px) { .rank-tot { min-width: 112px; } .rank-tot > div { gap: 8px; } }
+
+/* histórico de metas */
+.gh-week { margin-bottom: 12px; }
+.gh-line { display: grid; grid-template-columns: 1fr auto; gap: 14px; align-items: center; }
+.gh-week > summary { cursor: pointer; list-style: none; }
+.gh-week > summary::-webkit-details-marker { display: none; }
+.gh-week[open] > summary { padding-bottom: 16px; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
+div.gh-line + .gh-line { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; }
+.gh-mid { min-width: 0; }
+.gh-mid > b { white-space: nowrap; margin-right: 8px; font-weight: 600; font-size: 15px; }
+.gh-tag { font-size: 12px; color: var(--gold-2); white-space: nowrap; }
+.gh-mid .pbar { margin-top: 8px; }
+#gh-more[hidden] { display: none; }

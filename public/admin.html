@@ -15,8 +15,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700&family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/css/style.css?v=46">
-<link rel="stylesheet" href="/css/refine.css?v=46">
+<link rel="stylesheet" href="/css/style.css?v=47">
+<link rel="stylesheet" href="/css/refine.css?v=47">
 </head>
 <body data-app-bar data-push>
 <div class="app">
@@ -34,7 +34,8 @@
   <button class="tab" data-view="avaliacao">Avaliação <span class="badge" id="badge-pending" data-n="0"></span></button>
   <button class="tab" data-view="participantes">Participantes</button>
   <button class="tab" data-view="ranking">Ranking</button>
-  <button class="tab" data-view="historico">Histórico</button>
+  <button class="tab" data-view="metas">Histórico de metas</button>
+  <button class="tab" data-view="historico">Histórico de envios</button>
   <button class="tab" data-view="whatsapp">Prospects</button>
   <button class="tab" data-view="influ">Margem das influ</button>
   <button class="tab" data-view="config">Metas e ajustes</button>
@@ -85,6 +86,14 @@
     <div class="page-head"><div><h1 class="gold-text">Ranking</h1><p>Semana <span id="r-week">—</span></p></div>
       <div class="seg" id="r-seg"><button data-w="0" class="active">Esta semana</button><button data-w="1">Semana passada</button><button data-w="2">Há 2 semanas</button></div></div>
     <div class="card glow"><div class="podium" id="r-podium"></div><ul class="rank-list" id="r-list"></ul></div>
+  </section>
+
+  <!-- HISTÓRICO DE METAS (só ADM) -->
+  <section class="view" id="view-metas">
+    <div class="page-head"><div><h1 class="gold-text">Histórico de metas</h1><p>O resultado de cada semana que já terminou. Toque na semana para ver cada menina. Só você vê esta aba.</p></div>
+      <select class="input" id="gh-user" style="flex:0 1 240px" aria-label="Participante"></select></div>
+    <div id="gh-list"></div>
+    <div class="pager"><button class="btn btn-ghost" id="gh-more" hidden>Ver semanas mais antigas</button></div>
   </section>
 
   <!-- HISTÓRICO -->
@@ -181,8 +190,8 @@
   <div class="footer">SISTEMA DE METAS</div>
 </main>
 </div>
-<script src="/js/common.js?v=46"></script>
-<script src="/js/pwa.js?v=46"></script>
-<script src="/js/admin.js?v=46"></script>
+<script src="/js/common.js?v=47"></script>
+<script src="/js/pwa.js?v=47"></script>
+<script src="/js/admin.js?v=47"></script>
 </body>
 </html>
