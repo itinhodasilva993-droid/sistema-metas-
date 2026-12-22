@@ -124,11 +124,19 @@ function goalFor(user, settings) {
   return user.weekly_goal || settings.weekly_goal;
 }
 
+// Perfil privado = marcado à mão pelo ADM ou, sem marcação, o que a última busca do Apify viu.
+// Os privados aprovados contam na meta como os outros; aqui só são contados à parte.
+const PRIVATE_SQL = `COALESCE(s.is_private, (SELECT p.is_private FROM profile_stats p
+  WHERE p.handle = s.handle AND p.source = 'apify' AND p.is_private IS NOT NULL ORDER BY p.created_at DESC LIMIT 1), 0)`;
+const kindCond = (kind) => (kind === 'privado' ? `${PRIVATE_SQL} = 1` : kind === 'normal' ? `${PRIVATE_SQL} = 0` : null);
+
 async function weeklyRanking(range) {
+  await INF.ensureSchema(); // PRIVATE_SQL lê a tabela profile_stats
   const settings = (await getSettings());
   const rows = await D.all(`
     SELECT u.id, u.name, u.weekly_goal,
       COALESCE(SUM(CASE WHEN s.status = 'approved' THEN 1 ELSE 0 END), 0) AS approved,
+      COALESCE(SUM(CASE WHEN s.status = 'approved' AND ${PRIVATE_SQL} = 1 THEN 1 ELSE 0 END), 0) AS approved_private,
       COALESCE(SUM(CASE WHEN s.status = 'pending' THEN 1 ELSE 0 END), 0) AS pending,
       COALESCE(SUM(CASE WHEN s.status = 'rejected' THEN 1 ELSE 0 END), 0) AS rejected,
       COUNT(s.id) AS sent
@@ -303,7 +311,7 @@ app.get('/api/member/overview', requireMember, async (req, res) => {
   const settings = (await getSettings());
   const range = U.weekRange();
   const ranking = await weeklyRanking(range);
-  const me = ranking.find((r) => r.id === req.user.id) || { approved: 0, pending: 0, rejected: 0, sent: 0, position: null };
+  const me = ranking.find((r) => r.id === req.user.id) || { approved: 0, approved_private: 0, pending: 0, rejected: 0, sent: 0, position: null };
   const goal = goalFor(req.user, settings);
   const tiers = (await D.all('SELECT id, name, target, reward FROM tiers ORDER BY target ASC'))
     .map((t) => ({ ...t, hit: me.approved >= t.target }));
@@ -321,11 +329,12 @@ app.get('/api/member/overview', requireMember, async (req, res) => {
     days.push({ label: new Intl.DateTimeFormat('pt-BR', { timeZone: U.TZ, weekday: 'short' }).format(start).replace('.', ''), count: c });
   }
   const total = (await D.get(`SELECT COUNT(*) AS c FROM submissions WHERE user_id = ? AND status = 'approved'`, req.user.id)).c;
+  const totalPrivate = (await D.get(`SELECT COUNT(*) AS c FROM submissions s WHERE s.user_id = ? AND s.status = 'approved' AND ${PRIVATE_SQL} = 1`, req.user.id)).c;
 
   res.json({
     user: publicUser(req.user),
     week: { label: weekLabel(range), start: range.start, end: range.end },
-    goal, approved: me.approved, pending: me.pending, rejected: me.rejected, sent: me.sent,
+    goal, approved: me.approved, approvedPrivate: me.approved_private, totalApprovedPrivate: totalPrivate, pending: me.pending, rejected: me.rejected, sent: me.sent,
     position: me.position, participants: ranking.length,
     remaining: Math.max(0, goal - me.approved),
     tiers, message: settings.message, siteName: settings.site_name,
@@ -339,11 +348,13 @@ app.get('/api/member/submissions', requireMember, async (req, res) => {
   const status = ['pending', 'approved', 'rejected'].includes(req.query.status) ? req.query.status : null;
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
   const limit = 30;
-  const where = status ? 'AND status = ?' : '';
+  await INF.ensureSchema();
+  const kind = kindCond(req.query.tipo);
+  const where = (status ? 'AND s.status = ?' : '') + (kind ? ` AND ${kind}` : '');
   const args = status ? [req.user.id, status] : [req.user.id];
-  const items = await D.all(`SELECT id, url, handle, status, note, created_at, reviewed_at FROM submissions
-    WHERE user_id = ? ${where} ORDER BY created_at DESC LIMIT ${limit} OFFSET ${(page - 1) * limit}`, ...args);
-  const total = (await D.get(`SELECT COUNT(*) AS c FROM submissions WHERE user_id = ? ${where}`, ...args)).c;
+  const items = await D.all(`SELECT s.id, s.url, s.handle, s.status, s.note, s.created_at, s.reviewed_at, ${PRIVATE_SQL} AS is_private FROM submissions s
+    WHERE s.user_id = ? ${where} ORDER BY s.created_at DESC LIMIT ${limit} OFFSET ${(page - 1) * limit}`, ...args);
+  const total = (await D.get(`SELECT COUNT(*) AS c FROM submissions s WHERE s.user_id = ? ${where}`, ...args)).c;
   res.json({ items, total, page, pages: Math.max(1, Math.ceil(total / limit)) });
 });
 
@@ -417,7 +428,7 @@ app.get('/api/ranking', requireAuth, async (req, res) => {
   const range = U.weekRange(Date.now(), weeksBack);
   res.json({ week: weekLabel(range), ranking: (await weeklyRanking(range)).map((r) => ({
     id: r.id, name: r.name, approved: r.approved, goal: r.goal, position: r.position, percent: r.percent, hit: r.hit,
-    ...(req.user.role === 'admin' ? { pending: r.pending, rejected: r.rejected, sent: r.sent } : {}),
+    ...(req.user.role === 'admin' ? { approved_private: r.approved_private, pending: r.pending, rejected: r.rejected, sent: r.sent } : {}),
   })) });
 });
 
@@ -431,6 +442,8 @@ app.get('/api/admin/dashboard', requireAdmin, async (req, res) => {
       COALESCE(SUM(status='approved'),0) AS approved, COALESCE(SUM(status='rejected'),0) AS rejected,
       COALESCE(SUM(status='pending'),0) AS pending, COUNT(*) AS sent
     FROM submissions WHERE created_at >= ? AND created_at < ?`, range.start, range.end);
+  const weekPrivate = (await D.get(`SELECT COUNT(*) AS c FROM submissions s
+    WHERE s.status = 'approved' AND s.created_at >= ? AND s.created_at < ? AND ${PRIVATE_SQL} = 1`, range.start, range.end)).c;
   // mesma altura da semana passada (para comparar: ▲ ou ▼)
   const prev = U.weekRange(Date.now(), 1);
   const lastSoFar = (await D.get(`SELECT COALESCE(SUM(status='approved'),0) AS approved, COUNT(*) AS sent
@@ -445,7 +458,7 @@ app.get('/api/admin/dashboard', requireAdmin, async (req, res) => {
     FROM submissions s JOIN users u ON u.id = s.user_id ORDER BY s.created_at DESC LIMIT 8`);
   res.json({
     week: { label: weekLabel(range) }, goal: settings.weekly_goal, pendingTotal: pending,
-    weekTotals: week, lastWeekSoFar: lastSoFar, teamGoal: ranking.reduce((a, r) => a + (r.goal || 0), 0),
+    weekTotals: { ...week, approvedPrivate: weekPrivate }, lastWeekSoFar: lastSoFar, teamGoal: ranking.reduce((a, r) => a + (r.goal || 0), 0),
     weekProgress: Math.min(1, (Date.now() - range.start) / (range.end - range.start)),
     members: ranking.length, hitCount: ranking.filter((r) => r.hit).length,
     ranking, days, recent,
@@ -454,12 +467,15 @@ app.get('/api/admin/dashboard', requireAdmin, async (req, res) => {
 });
 
 app.get('/api/admin/users', requireAdmin, async (req, res) => {
+  await INF.ensureSchema();
   const range = U.weekRange();
   const users = await D.all(`SELECT u.id, u.name, u.username, u.role, u.active, u.must_change_password, u.weekly_goal, u.created_at, u.last_login_at,
       (SELECT COUNT(*) FROM submissions s WHERE s.user_id = u.id AND s.status='approved' AND s.created_at >= ? AND s.created_at < ?) AS week_approved,
+      (SELECT COUNT(*) FROM submissions s WHERE s.user_id = u.id AND s.status='approved' AND s.created_at >= ? AND s.created_at < ? AND ${PRIVATE_SQL} = 1) AS week_private,
       (SELECT COUNT(*) FROM submissions s WHERE s.user_id = u.id AND s.status='approved') AS total_approved,
+      (SELECT COUNT(*) FROM submissions s WHERE s.user_id = u.id AND s.status='approved' AND ${PRIVATE_SQL} = 1) AS total_private,
       (SELECT COUNT(*) FROM submissions s WHERE s.user_id = u.id AND s.status='pending') AS pending
-    FROM users u WHERE u.role = 'member' ORDER BY u.active DESC, u.name COLLATE NOCASE`, range.start, range.end);
+    FROM users u WHERE u.role = 'member' ORDER BY u.active DESC, u.name COLLATE NOCASE`, range.start, range.end, range.start, range.end);
   res.json({ users, defaultGoal: (await getSettings()).weekly_goal });
 });
 
@@ -525,9 +541,12 @@ app.get('/api/admin/submissions', requireAdmin, async (req, res) => {
   if (status) { cond.push('s.status = ?'); args.push(status); }
   if (userId) { cond.push('s.user_id = ?'); args.push(userId); }
   if (q) { cond.push('(s.handle LIKE ? OR u.name LIKE ?)'); args.push(`%${q}%`, `%${q}%`); }
+  await INF.ensureSchema();
+  const kind = kindCond(req.query.tipo);
+  if (kind) cond.push(kind);
   const where = cond.length ? 'WHERE ' + cond.join(' AND ') : '';
   const order = status === 'pending' ? 'ASC' : 'DESC';
-  const items = await D.all(`SELECT s.id, s.url, s.handle, s.status, s.note, s.created_at, s.reviewed_at, u.id AS user_id, u.name AS user_name
+  const items = await D.all(`SELECT s.id, s.url, s.handle, s.status, s.note, s.created_at, s.reviewed_at, ${PRIVATE_SQL} AS is_private, u.id AS user_id, u.name AS user_name
     FROM submissions s JOIN users u ON u.id = s.user_id ${where}
     ORDER BY s.created_at ${order} LIMIT ${limit} OFFSET ${(page - 1) * limit}`, ...args);
   const total = (await D.get(`SELECT COUNT(*) AS c FROM submissions s JOIN users u ON u.id = s.user_id ${where}`, ...args)).c;
@@ -565,6 +584,15 @@ app.post('/api/admin/submissions/review', requireAdmin, async (req, res) => {
       url: '/painel#envios', tag: 'avaliacao-' + status,
     });
   }
+});
+
+// Marca à mão se o perfil é privado ou normal (vale mais que a busca do Apify)
+app.put('/api/admin/submissions/:id/private', requireAdmin, async (req, res) => {
+  const value = (req.body || {}).private;
+  if (typeof value !== 'boolean') return bad(res, 'Informe se o perfil é privado.');
+  const r = await D.run('UPDATE submissions SET is_private = ? WHERE id = ?', value ? 1 : 0, parseInt(req.params.id, 10));
+  if (!r.changes) return bad(res, 'Envio não encontrado.', 404);
+  res.json({ ok: true, private: value });
 });
 
 app.delete('/api/admin/submissions/:id', requireAdmin, async (req, res) => {
@@ -631,6 +659,7 @@ const csvCell = (v) => {
 const toCsv = (rows) => '\ufeff' + rows.map((r) => r.map(csvCell).join(';')).join('\r\n') + '\r\n';
 
 app.get('/api/admin/planilha', requireAdmin, async (req, res) => {
+  await INF.ensureSchema();
   const startMs = parseInt(req.query.semana, 10);
   const range = U.weekRange(Number.isFinite(startMs) && startMs > 0 ? startMs + 3600000 : Date.now());
   const label = weekLabel(range);
@@ -638,18 +667,18 @@ app.get('/api/admin/planilha', requireAdmin, async (req, res) => {
   const fDay = (ms) => f.format(ms).replace(/\//g, '-');
   let csv, name;
   if (req.query.tipo === 'perfis') {
-    const items = await D.all(`SELECT u.name, s.handle, s.url, s.created_at, s.reviewed_at FROM submissions s JOIN users u ON u.id = s.user_id
+    const items = await D.all(`SELECT u.name, s.handle, s.url, s.created_at, s.reviewed_at, ${PRIVATE_SQL} AS is_private FROM submissions s JOIN users u ON u.id = s.user_id
       WHERE s.status = 'approved' AND s.created_at >= ? AND s.created_at < ? ORDER BY u.name COLLATE NOCASE, s.created_at`, range.start, range.end);
     const dt = new Intl.DateTimeFormat('pt-BR', { timeZone: U.TZ, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-    csv = toCsv([['Participante', 'Perfil (@)', 'Link', 'Enviado em', 'Aprovado em'],
-      ...items.map((i) => [i.name, i.handle, i.url, dt.format(i.created_at), i.reviewed_at ? dt.format(i.reviewed_at) : ''])]);
+    csv = toCsv([['Participante', 'Perfil (@)', 'Tipo', 'Link', 'Enviado em', 'Aprovado em'],
+      ...items.map((i) => [i.name, i.handle, i.is_private ? 'Privado' : 'Normal', i.url, dt.format(i.created_at), i.reviewed_at ? dt.format(i.reviewed_at) : ''])]);
     name = `perfis-aprovados-${fDay(range.start)}.csv`;
   } else {
     const rows = await Jobs.weekRows(weeklyRanking, range);
     csv = toCsv([[`Semana ${label}`], [],
-      ['Posição', 'Participante', 'Meta', 'Aprovados', 'Recusados', 'Em avaliação', 'Enviados', 'Bateu a meta', 'Meta extra', 'Recompensa', 'Valor a pagar (R$)'],
-      ...rows.map((r) => [r.position + 'º', r.name, r.goal, r.approved, r.rejected, r.pending, r.sent, r.hit ? 'SIM' : 'não', r.tier, r.reward, '']),
-      [], ['', 'TOTAL', '', rows.reduce((a, r) => a + r.approved, 0), rows.reduce((a, r) => a + r.rejected, 0), rows.reduce((a, r) => a + r.pending, 0), rows.reduce((a, r) => a + r.sent, 0), `${rows.filter((r) => r.hit).length} de ${rows.length}`]]);
+      ['Posição', 'Participante', 'Meta', 'Aprovados (total)', 'Privados aprovados', 'Recusados', 'Em avaliação', 'Enviados', 'Bateu a meta', 'Meta extra', 'Recompensa', 'Valor a pagar (R$)'],
+      ...rows.map((r) => [r.position + 'º', r.name, r.goal, r.approved, r.approved_private, r.rejected, r.pending, r.sent, r.hit ? 'SIM' : 'não', r.tier, r.reward, '']),
+      [], ['', 'TOTAL', '', rows.reduce((a, r) => a + r.approved, 0), rows.reduce((a, r) => a + r.approved_private, 0), rows.reduce((a, r) => a + r.rejected, 0), rows.reduce((a, r) => a + r.pending, 0), rows.reduce((a, r) => a + r.sent, 0), `${rows.filter((r) => r.hit).length} de ${rows.length}`]]);
     name = `planilha-semana-${fDay(range.start)}.csv`;
   }
   res.set('Cache-Control', 'no-store');

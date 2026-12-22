@@ -3,7 +3,7 @@
   const A = window.App;
   const { api, esc, toast, fmtDate, statusPill, igLink } = A;
   const $ = (s) => document.querySelector(s);
-  const eState = { page: 1, status: '' };
+  const eState = { page: 1, status: '', kind: '' };
   let rankWeeks = 0;
 
   const loaders = { inicio: loadOverview, envios: loadSubs, ranking: loadRanking };
@@ -35,9 +35,10 @@
     $('#m-sub').textContent = hit
       ? 'Parabéns! Continue enviando para conquistar as metas extras.'
       : `Sua meta é de ${d.goal} perfis aprovados até domingo.`;
+    $('#m-split').innerHTML = A.splitBox(d.approved, d.approvedPrivate);
     $('#m-chips').innerHTML = `<span class="chip">Em avaliação <b>${d.pending}</b></span>
       <span class="chip">Enviados <b>${d.sent}</b></span><span class="chip">Recusados <b>${d.rejected}</b></span>
-      <span class="chip">Total aprovado <b>${d.totalApproved}</b></span>`;
+      <span class="chip">Total aprovado <b>${d.totalApproved}</b>${d.totalApprovedPrivate ? ` (${d.totalApprovedPrivate} privado${d.totalApprovedPrivate === 1 ? '' : 's'})` : ''}</span>`;
     $('#m-message').textContent = d.message || 'Sem recados por enquanto.';
     const medals = ['🥈', '🥇', '💎', '👑', '🔥'];
     $('#m-tiers').innerHTML = d.tiers.length ? d.tiers.map((t, i) => `<div class="tier ${t.hit ? 'hit' : ''}"><div class="medal">${A.ic('award')}</div>
@@ -104,11 +105,12 @@
       $('#e-seg').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
       eState.status = b.dataset.s; eState.page = 1; loadSubs();
     }));
+    $('#e-kind').addEventListener('change', (e) => { eState.kind = e.target.value; eState.page = 1; loadSubs(); });
   }
   async function loadSubs() {
-    const d = await api(`/api/member/submissions?status=${eState.status}&page=${eState.page}`);
+    const d = await api(`/api/member/submissions?status=${eState.status}&tipo=${eState.kind}&page=${eState.page}`);
     $('#e-list').innerHTML = d.items.length ? d.items.map((s) => `<tr>
-      <td>${igLink(s.url, s.handle)}</td><td class="dim">${fmtDate(s.created_at)}</td><td>${statusPill(s.status)}</td>
+      <td>${igLink(s.url, s.handle)} ${A.privPill(s.is_private)}</td><td class="dim">${fmtDate(s.created_at)}</td><td>${statusPill(s.status)}</td>
       <td class="dim">${esc(s.note || '')}</td></tr>`).join('')
       : `<tr><td colspan="4"><div class="empty"><div class="e">${A.ic('inbox')}</div>Nada por aqui ainda. <a href="#enviar" data-go="enviar">Enviar perfis</a></div></td></tr>`;
     A.pager($('#e-pager'), d.page, d.pages, (p) => { eState.page = p; loadSubs(); });

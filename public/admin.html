@@ -15,8 +15,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700&family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/css/style.css?v=42">
-<link rel="stylesheet" href="/css/refine.css?v=42">
+<link rel="stylesheet" href="/css/style.css?v=45">
+<link rel="stylesheet" href="/css/refine.css?v=45">
 </head>
 <body data-app-bar data-push>
 <div class="app">
@@ -62,6 +62,7 @@
           <div class="toolbar">
         <input class="input" id="q-search" placeholder="Buscar @perfil ou nome...">
         <select class="input" id="q-user" style="flex:0 1 220px"><option value="">Todas as participantes</option></select>
+        <select class="input" id="q-kind" style="flex:0 1 200px"><option value="">Normais e privados</option><option value="normal">Só normais</option><option value="privado">Só privados</option></select>
         <label class="row" style="margin:0;gap:8px;color:var(--muted)"><input type="checkbox" class="checkbox" id="q-all"> Selecionar todos</label>
         <button class="btn btn-ok btn-sm" id="q-bulk-ok" disabled>Aprovar selecionados</button>
         <button class="btn btn-bad btn-sm" id="q-bulk-no" disabled>Recusar selecionados</button>
@@ -93,6 +94,7 @@
       <div class="seg" id="h-seg"><button data-s="" class="active">Todos</button><button data-s="pending">Em avaliação</button><button data-s="approved">Aprovados</button><button data-s="rejected">Recusados</button></div>
       <input class="input" id="h-search" placeholder="Buscar @perfil ou nome...">
       <select class="input" id="h-user" style="flex:0 1 220px"><option value="">Todas as participantes</option></select>
+        <select class="input" id="h-kind" style="flex:0 1 200px"><option value="">Normais e privados</option><option value="normal">Só normais</option><option value="privado">Só privados</option></select>
     </div>
     <div class="card"><div class="table-wrap"><table>
       <thead><tr><th>Perfil</th><th>Participante</th><th>Enviado</th><th>Status</th><th>Observação</th><th></th></tr></thead>
@@ -179,8 +181,8 @@
   <div class="footer">SISTEMA DE METAS</div>
 </main>
 </div>
-<script src="/js/common.js?v=42"></script>
-<script src="/js/pwa.js?v=42"></script>
-<script src="/js/admin.js?v=42"></script>
+<script src="/js/common.js?v=45"></script>
+<script src="/js/pwa.js?v=45"></script>
+<script src="/js/admin.js?v=45"></script>
 </body>
 </html>

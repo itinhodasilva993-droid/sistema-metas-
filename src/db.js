@@ -154,6 +154,9 @@ function ready() {
   if (!readyPromise) {
     readyPromise = (async () => {
       for (const s of SCHEMA) await D.run(s);
+      // marcação à mão de perfil privado (v45): 1 = privado, 0 = normal, vazio = vale o que o Apify viu
+      const subCols = (await D.all('PRAGMA table_info(submissions)')).map((c) => c.name);
+      if (!subCols.includes('is_private')) await D.run('ALTER TABLE submissions ADD COLUMN is_private INTEGER');
       for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) await D.run('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)', k, v);
       const c = await D.get('SELECT COUNT(*) AS c FROM tiers');
       const seeded = await D.get("SELECT value FROM settings WHERE key = 'tiers_seeded'");

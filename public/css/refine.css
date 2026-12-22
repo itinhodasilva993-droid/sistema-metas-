@@ -430,3 +430,13 @@ tr:hover td { background: rgba(255,255,255,.02); }
   .lx-show { display: none; }
   .lx-art2 { min-height: 240px; }
 }
+
+/* Perfis privados separados (v45) */
+.pv-split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 16px 0 12px; }
+.pv-split > div { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 11px 14px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--bg-2); }
+.pv-split span { font-size: 13px; color: var(--muted); }
+.pv-split b { font-size: 20px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.pv-n { color: var(--muted); font-weight: 500; }
+.status.privado { background: rgba(255,255,255,.07); color: var(--muted); }
+.q-priv { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; color: var(--muted); cursor: pointer; }
+@media (max-width: 520px) { .pv-split { grid-template-columns: 1fr; gap: 8px; } }

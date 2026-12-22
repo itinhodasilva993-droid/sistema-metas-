@@ -522,4 +522,4 @@ async function tick() {
 }
 function start() { setInterval(tick, 5 * 60000).unref(); setTimeout(tick, 60000).unref(); }
 
-module.exports = { overview, addProfile, removeManual, saveStats, deleteStats, num, refreshAll, autoInfo, setLimit, start, cycleHandles, cycleStart, peek, setQueueMode, fetchNow, queueHandles };
+module.exports = { ensureSchema, overview, addProfile, removeManual, saveStats, deleteStats, num, refreshAll, autoInfo, setLimit, start, cycleHandles, cycleStart, peek, setQueueMode, fetchNow, queueHandles };
