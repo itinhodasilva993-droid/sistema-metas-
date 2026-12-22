@@ -15,6 +15,7 @@
     avaliacao: loadQueue,
     participantes: loadUsers,
     ranking: loadRanking,
+    metas: loadGoalHistory,
     historico: loadHistory,
     config: loadConfig,
     whatsapp: loadWhatsApp,
@@ -29,7 +30,7 @@
     await loadUsersQuiet();
     refreshBadge();
     setInterval(refreshBadge, 30000);
-    wireQueue(); wireHistory(); wireRanking(); wireConfig(); wireWhatsApp(); wireInflu();
+    wireQueue(); wireGoalHistory(); wireHistory(); wireRanking(); wireConfig(); wireWhatsApp(); wireInflu();
     $('#btn-new-user').addEventListener('click', newUserModal);
   });
 
@@ -379,6 +380,64 @@
     const d = await api('/api/ranking?weeksBack=' + rankWeeks);
     $('#r-week').textContent = d.week;
     A.renderRanking($('#r-podium'), $('#r-list'), d.ranking, { details: true });
+  }
+
+  // ---------------- HISTÓRICO DE METAS ----------------
+  const ghState = { weeks: [], next: 0, more: false, user: '', open: new Set() };
+  function wireGoalHistory() {
+    $('#gh-user').addEventListener('change', (e) => { ghState.user = e.target.value; renderGoalHistory(); });
+    $('#gh-more').addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try { await fetchGoalHistory(ghState.next); } catch (ex) { toast(ex.message, 'err'); }
+      btn.disabled = false;
+    });
+  }
+  async function loadGoalHistory() {
+    try { await fetchGoalHistory(0); } catch (e) { toast(e.message, 'err'); }
+  }
+  async function fetchGoalHistory(skip) {
+    const d = await api('/api/admin/goal-history?skip=' + skip);
+    if (!skip) { ghState.weeks = []; ghState.open = new Set(d.weeks.slice(0, 1).map((w) => w.start)); }
+    ghState.weeks.push(...d.weeks); ghState.next = d.next; ghState.more = d.more;
+    renderGoalHistory();
+  }
+  const ghTag = (w) => (w.weeksBack === 1 ? 'Semana passada' : `Há ${w.weeksBack} semanas`);
+  const ghNote = (r) => (r.hit ? 'Bateu a meta' : `Faltaram ${r.goal - r.approved}`)
+    + (r.pending ? ` · ${r.pending} em avaliação` : '') + (r.removed ? ' · conta excluída' : '');
+  function renderGoalHistory() {
+    const { weeks } = ghState;
+    const names = new Map();
+    weeks.forEach((w) => w.rows.forEach((r) => { if (!names.has(r.id)) names.set(r.id, r.name); }));
+    if (!names.has(Number(ghState.user))) ghState.user = '';
+    const sel = $('#gh-user');
+    sel.innerHTML = '<option value="">Todas as participantes</option>' + [...names].sort((a, b) => a[1].localeCompare(b[1], 'pt-BR'))
+      .map(([id, name]) => `<option value="${id}">${esc(name)}</option>`).join('');
+    sel.value = ghState.user;
+    $('#gh-more').hidden = !ghState.more;
+    const list = $('#gh-list');
+    if (!weeks.length) {
+      list.innerHTML = `<div class="card"><div class="empty"><div class="e">${A.ic('history')}</div>Nenhuma semana encerrada ainda. A primeira aparece aqui na segunda-feira.</div></div>`;
+      return;
+    }
+    const total = (approved, goal, priv) => `<div class="rank-tot"><div><span>Total</span><b>${approved}<small> de ${goal}</small></b></div>
+      <div><span>Privados</span><b>${priv}</b></div></div>`;
+    const bar = (approved, goal) => `<div class="pbar ${approved >= goal ? 'done' : ''}"><i style="width:${goal ? Math.min(100, Math.round((approved / goal) * 100)) : 0}%"></i></div>`;
+    // Uma participante: uma linha por semana, para comparar a evolução dela
+    if (ghState.user) {
+      const mine = weeks.map((w) => ({ w, r: w.rows.find((x) => x.id === Number(ghState.user)) })).filter((x) => x.r);
+      list.innerHTML = `<div class="card">${mine.map(({ w, r }) => `<div class="gh-line"><div class="gh-mid"><b>${esc(w.label)}</b><span class="gh-tag">${ghTag(w)}</span>
+        <div class="rank-det">${r.position}º lugar · ${ghNote(r)}</div>${bar(r.approved, r.goal)}</div>${total(r.approved, r.goal, r.approved_private)}</div>`).join('')}</div>`;
+      return;
+    }
+    list.innerHTML = weeks.map((w) => `<details class="card gh-week" data-w="${w.start}" ${ghState.open.has(w.start) ? 'open' : ''}>
+      <summary class="gh-line"><div class="gh-mid"><b>${esc(w.label)}</b><span class="gh-tag">${ghTag(w)}</span>
+        <div class="rank-det">${w.hitCount} de ${w.rows.length} bateram a meta</div>${bar(w.approved, w.goal)}</div>${total(w.approved, w.goal, w.approvedPrivate)}</summary>
+      <ul class="rank-list"></ul></details>`).join('');
+    list.querySelectorAll('.gh-week').forEach((el, i) => {
+      A.renderRanking(null, el.querySelector('.rank-list'), weeks[i].rows.map((r) => ({ ...r, note: ghNote(r) })), { details: true });
+      el.addEventListener('toggle', () => { el.open ? ghState.open.add(weeks[i].start) : ghState.open.delete(weeks[i].start); });
+    });
   }
 
   // ---------------- HISTÓRICO ----------------

@@ -632,6 +632,65 @@ app.delete('/api/admin/tiers/:id', requireAdmin, async (req, res) => {
   res.json({ ok: true });
 });
 
+// ---------------- Histórico de metas (só ADM) ----------------
+// Uma entrada por semana já encerrada, com o resultado de cada participante.
+// Aprovados vêm sempre dos envios (aprovação atrasada também entra). A meta é a que valia no
+// fechamento da semana; se a semana não foi fechada, usa a meta atual.
+const GOAL_WEEKS_PAGE = 8;
+async function goalHistoryWeek(range, users, settings) {
+  const [counts, closing] = await Promise.all([
+    D.all(`SELECT s.user_id AS id, SUM(s.status = 'approved') AS approved,
+        SUM(CASE WHEN s.status = 'approved' AND ${PRIVATE_SQL} = 1 THEN 1 ELSE 0 END) AS approved_private,
+        SUM(s.status = 'pending') AS pending, SUM(s.status = 'rejected') AS rejected, COUNT(*) AS sent
+      FROM submissions s WHERE s.created_at >= ? AND s.created_at < ? GROUP BY s.user_id`, range.start, range.end),
+    D.get('SELECT data FROM week_closings WHERE week_start = ?', range.start),
+  ]);
+  let closed = [];
+  try { closed = JSON.parse((closing && closing.data) || '[]'); } catch { /* fechamento ilegível: segue com os envios */ }
+  const closedById = new Map(closed.map((c) => [c.id, c]));
+  const countById = new Map(counts.map((c) => [c.id, c]));
+  const none = { approved: 0, approved_private: 0, pending: 0, rejected: 0, sent: 0 };
+  const people = users
+    .filter((u) => countById.has(u.id) || closedById.has(u.id) || (!closing && u.active && u.created_at < range.end))
+    .map((u) => ({ ...none, ...countById.get(u.id), id: u.id, name: u.name, goal: (closedById.get(u.id) || {}).goal || goalFor(u, settings) }));
+  // conta excluída depois: os envios foram apagados junto, então vale o que ficou guardado no fechamento
+  for (const c of closed) {
+    if (users.some((u) => u.id === c.id)) continue;
+    people.push({ id: c.id, name: c.name, goal: c.goal, approved: c.approved, approved_private: c.approved_private || 0, pending: 0, rejected: c.rejected || 0, sent: c.sent || 0, removed: true });
+  }
+  people.sort((a, b) => b.approved - a.approved || b.sent - a.sent || a.name.localeCompare(b.name, 'pt-BR'));
+  let pos = 0, last = null;
+  const rows = people.map((p, i) => {
+    if (p.approved !== last) { pos = i + 1; last = p.approved; }
+    return { ...p, position: pos, percent: Math.min(100, Math.round((p.approved / p.goal) * 100)), hit: p.approved >= p.goal };
+  });
+  const sum = (k) => rows.reduce((a, r) => a + r[k], 0);
+  return { start: range.start, label: weekLabel(range), approved: sum('approved'), approvedPrivate: sum('approved_private'),
+    goal: sum('goal'), hitCount: rows.filter((r) => r.hit).length, rows };
+}
+
+app.get('/api/admin/goal-history', requireAdmin, async (req, res) => {
+  await INF.ensureSchema(); // PRIVATE_SQL lê a tabela profile_stats
+  const skip = Math.max(0, parseInt(req.query.skip, 10) || 0);
+  const [settings, users, firstSub, firstClosing] = await Promise.all([
+    getSettings(),
+    D.all("SELECT id, name, active, weekly_goal, created_at FROM users WHERE role = 'member'"),
+    D.get('SELECT MIN(created_at) AS at FROM submissions'),
+    D.get('SELECT MIN(week_start) AS at FROM week_closings'),
+  ]);
+  const first = Math.min(...[firstSub, firstClosing].map((r) => (r && r.at) || Infinity));
+  const ranges = [];
+  let more = false;
+  for (let i = skip + 1; ; i++) {
+    const range = U.weekRange(Date.now(), i);
+    if (range.end <= first) break; // antes do primeiro envio não tem nada para mostrar
+    if (ranges.length === GOAL_WEEKS_PAGE) { more = true; break; }
+    ranges.push({ ...range, weeksBack: i });
+  }
+  const weeks = await Promise.all(ranges.map(async (r) => ({ weeksBack: r.weeksBack, ...(await goalHistoryWeek(r, users, settings)) })));
+  res.json({ weeks, more, next: skip + ranges.length });
+});
+
 // ---------------- Fechamento semanal e planilha ----------------
 app.get('/api/admin/closings', requireAdmin, async (req, res) => {
   const rows = await D.all('SELECT week_start, week_end, label, closed_at, champion_name, champion_approved, hit_count, members, total_approved FROM week_closings ORDER BY week_start DESC LIMIT 26');
