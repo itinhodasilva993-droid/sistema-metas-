@@ -150,7 +150,7 @@ async function closeWeek(rankingFn, labelFn, weeksBack = 1, { notify = true } = 
   const hit = rows.filter((r) => r.hit).length;
   const total = rows.reduce((a, r) => a + r.approved, 0);
   const label = labelFn(range);
-  const data = rows.map((r) => ({ id: r.id, name: r.name, position: r.position, goal: r.goal, approved: r.approved, rejected: r.rejected, pending: r.pending, sent: r.sent, hit: r.hit, tier: r.tier, reward: r.reward }));
+  const data = rows.map((r) => ({ id: r.id, name: r.name, position: r.position, goal: r.goal, approved: r.approved, approved_private: r.approved_private, rejected: r.rejected, pending: r.pending, sent: r.sent, hit: r.hit, tier: r.tier, reward: r.reward }));
   const ins = await D.run(`INSERT OR IGNORE INTO week_closings (week_start, week_end, label, closed_at, champion_name, champion_approved, hit_count, members, total_approved, data)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, range.start, range.end, label, Date.now(), champ ? champ.name : null, champ ? champ.approved : null, hit, rows.length, total, JSON.stringify(data));
   if (!ins.changes || !notify) return { label };

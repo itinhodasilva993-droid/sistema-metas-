@@ -73,6 +73,7 @@
       <div class="tg-v"><b class="gold-text">${t.approved}</b><span> de ${teamGoal} aprovados</span></div></div>
       <div class="tg-pct gold-text">${teamPct}%</div></div>
       <div class="tg-bar"><i style="width:${teamPct}%"></i><em style="left:${timePct}%" title="Hoje"></em></div>
+      ${A.splitBox(t.approved, t.approvedPrivate || 0)}
       <div class="tg-foot"><span>${trend}</span><span class="dim">A marquinha mostra onde a semana está hoje (${timePct}%)</span></div>`
       : '<div class="tg-k">Meta da equipe na semana</div><div class="dim" style="margin-top:6px">Crie participantes para ver a meta da equipe.</div>';
     $('#d-stats').innerHTML = [
@@ -96,6 +97,7 @@
   function wireQueue() {
     $('#q-search').addEventListener('input', A.debounce(() => { qState.page = 1; loadQueue(); }));
     $('#q-user').addEventListener('change', () => { qState.page = 1; loadQueue(); });
+    $('#q-kind').addEventListener('change', () => { qState.page = 1; loadQueue(); });
     $('#q-all').addEventListener('change', (e) => {
       qState.selected = e.target.checked ? new Set(qState.items.map((i) => i.id)) : new Set();
       renderQueue();
@@ -105,14 +107,15 @@
   }
 
   async function loadQueue() {
-    const params = new URLSearchParams({ status: 'pending', page: qState.page, q: $('#q-search').value, user: $('#q-user').value });
+    const params = new URLSearchParams({ status: 'pending', page: qState.page, q: $('#q-search').value, user: $('#q-user').value, tipo: $('#q-kind').value });
     const d = await api('/api/admin/submissions?' + params);
+    const filtered = $('#q-kind').value || $('#q-user').value || $('#q-search').value.trim();
     qState.items = d.items;
     qState.selected = new Set([...qState.selected].filter((id) => d.items.some((i) => i.id === id)));
     renderQueue();
     loadQueueStats();
     A.pager($('#q-pager'), d.page, d.pages, (p) => { qState.page = p; loadQueue(); });
-    $('#badge-pending').textContent = d.total; $('#badge-pending').dataset.n = d.total;
+    if (!filtered) { $('#badge-pending').textContent = d.total; $('#badge-pending').dataset.n = d.total; }
     $('#q-count').textContent = d.total ? `${d.total} perfi${d.total === 1 ? 'l esperando' : 's esperando'}. Toque no @ para abrir o Instagram, depois aprove ou recuse.` : 'Nenhum perfil esperando agora.';
   }
 
@@ -129,6 +132,7 @@
         <span class="q-meta">Enviado por <b>${esc(s.user_name)}</b></span></label><span class="q-meta">${fmtDate(s.created_at)}</span></div>
       <a class="q-open" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer" data-open><span class="ig-link"><span class="ig">${A.IG_GLYPH}</span></span>@${esc(s.handle)} <span class="dim">↗</span></a>
       <div class="q-stats" data-stats="${esc(s.handle.toLowerCase())}">${qStatsHtml(s.handle.toLowerCase())}</div>
+      <label class="q-priv"><input type="checkbox" class="checkbox" data-priv ${s.is_private ? 'checked' : ''}> Perfil privado</label>
       <div class="q-actions"><button class="btn btn-ok btn-sm" data-act="approved">✔ Aprovar</button><button class="btn btn-bad btn-sm" data-act="rejected">✕ Recusar</button></div>
     </div>`).join('');
     list.querySelectorAll('.q-card').forEach((card) => {
@@ -136,6 +140,12 @@
       card.querySelector('[data-sel]').addEventListener('change', (e) => {
         e.target.checked ? qState.selected.add(id) : qState.selected.delete(id);
         renderQueue();
+      });
+      card.querySelector('[data-priv]').addEventListener('change', async (e) => {
+        const on = e.target.checked;
+        if (!(await setPrivate(id, on))) { e.target.checked = !on; return; }
+        const it = qState.items.find((x) => x.id === id);
+        if (it) it.is_private = on ? 1 : 0;
       });
       card.querySelector('[data-open]').addEventListener('click', () => card.classList.add('selected-open'));
       card.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => decide(card, id, b.dataset.act)));
@@ -183,6 +193,14 @@
     if (hs.some((h) => !qStats.items[h]) && qStats.info.enabled && $('#view-avaliacao').classList.contains('active')) {
       qStats.poll = setTimeout(loadQueueStats, 40000);
     }
+  }
+
+  async function setPrivate(id, on) {
+    try {
+      await api(`/api/admin/submissions/${id}/private`, { method: 'PUT', body: { private: on } });
+      toast(on ? 'Marcado como perfil privado' : 'Marcado como perfil normal', 'ok');
+      return true;
+    } catch (e) { toast(e.message, 'err'); return false; }
   }
 
   async function decide(card, id, status) {
@@ -248,8 +266,8 @@
       return `<tr data-id="${u.id}">
         <td><div class="row" style="gap:10px;flex-wrap:nowrap"><div class="avatar" style="width:32px;height:32px;font-size:12px">${esc(A.initials(u.name))}</div><b>${esc(u.name)}</b></div></td>
         <td class="dim">@${esc(u.username)}</td>
-        <td style="min-width:140px"><div style="font-size:13px"><b>${u.week_approved}</b> / ${goal}${u.weekly_goal ? ' <span class="dim">(individual)</span>' : ''}</div><div class="pbar ${u.week_approved >= goal ? 'done' : ''}" style="height:6px;margin-top:4px"><i style="width:${pct}%"></i></div></td>
-        <td>${u.pending}</td><td>${u.total_approved}</td>
+        <td style="min-width:140px"><div style="font-size:13px"><b>${u.week_approved}</b> / ${goal}${u.weekly_goal ? ' <span class="dim">(individual)</span>' : ''}</div><div class="pbar ${u.week_approved >= goal ? 'done' : ''}" style="height:6px;margin-top:4px"><i style="width:${pct}%"></i></div><div class="pv-n" style="font-size:12px;margin-top:4px">Privados aceitos: ${u.week_private}</div></td>
+        <td>${u.pending}</td><td>${u.total_approved}<div class="dim" style="font-size:12px">${u.total_private} privado${u.total_private === 1 ? '' : 's'}</div></td>
         <td class="dim">${u.last_login_at ? fmtDate(u.last_login_at) : 'nunca'}</td>
         <td>${u.active ? '<span class="status approved">Ativa</span>' : '<span class="status off">Desativada</span>'}</td>
         <td class="actions"><button class="btn btn-ghost btn-sm" data-edit>Gerenciar</button></td></tr>`;
@@ -371,18 +389,20 @@
     }));
     $('#h-search').addEventListener('input', A.debounce(() => { hState.page = 1; loadHistory(); }));
     $('#h-user').addEventListener('change', () => { hState.page = 1; loadHistory(); });
+    $('#h-kind').addEventListener('change', () => { hState.page = 1; loadHistory(); });
   }
   async function loadHistory() {
-    const params = new URLSearchParams({ status: hState.status, page: hState.page, q: $('#h-search').value, user: $('#h-user').value });
+    const params = new URLSearchParams({ status: hState.status, page: hState.page, q: $('#h-search').value, user: $('#h-user').value, tipo: $('#h-kind').value });
     const d = await api('/api/admin/submissions?' + params);
     const tb = $('#h-list');
     tb.innerHTML = d.items.length ? d.items.map((s) => `<tr data-id="${s.id}">
-      <td>${igLink(s.url, s.handle)}</td><td>${esc(s.user_name)}</td><td class="dim">${fmtDate(s.created_at)}</td>
+      <td>${igLink(s.url, s.handle)} ${A.privPill(s.is_private)}</td><td>${esc(s.user_name)}</td><td class="dim">${fmtDate(s.created_at)}</td>
       <td>${statusPill(s.status)}</td><td class="dim" style="max-width:240px">${esc(s.note || '')}</td>
       <td class="actions">
         ${s.status !== 'approved' ? '<button class="btn btn-ok btn-sm" data-act="approved" title="Aprovar">✔</button>' : ''}
         ${s.status !== 'rejected' ? '<button class="btn btn-bad btn-sm" data-act="rejected" title="Recusar">✕</button>' : ''}
         ${s.status !== 'pending' ? '<button class="btn btn-ghost btn-sm" data-act="pending" title="Voltar para avaliação">↺</button>' : ''}
+        <button class="btn btn-ghost btn-sm" data-priv="${s.is_private ? 0 : 1}">${s.is_private ? 'Tirar de privados' : 'Marcar privado'}</button>
         <button class="btn btn-ghost btn-sm" data-del title="Apagar envio (libera o perfil para reenvio)">🗑</button>
       </td></tr>`).join('') : '<tr><td colspan="6"><div class="empty">Nenhum envio encontrado.</div></td></tr>';
     tb.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', async () => {
@@ -391,6 +411,9 @@
       if (b.dataset.act === 'rejected') { note = await askNote(); if (note === null) return; }
       try { await api('/api/admin/submissions/review', { method: 'POST', body: { ids: [id], status: b.dataset.act, note } }); toast('Atualizado', 'ok'); loadHistory(); refreshBadge(); }
       catch (e) { toast(e.message, 'err'); }
+    }));
+    tb.querySelectorAll('[data-priv]').forEach((b) => b.addEventListener('click', async () => {
+      if (await setPrivate(Number(b.closest('tr').dataset.id), b.dataset.priv === '1')) loadHistory();
     }));
     tb.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
       const id = Number(b.closest('tr').dataset.id);

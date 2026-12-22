@@ -15,8 +15,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700&family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/css/style.css?v=40">
-<link rel="stylesheet" href="/css/refine.css?v=40">
+<link rel="stylesheet" href="/css/style.css?v=45">
+<link rel="stylesheet" href="/css/refine.css?v=45">
 </head>
 <body data-app-bar data-push>
 <div class="app">
@@ -45,6 +45,7 @@
         <h3>Meta da semana</h3>
         <div class="ring-wrap"><div class="ring" id="m-ring"></div>
           <div class="ring-info"><div class="big" id="m-big">—</div><p id="m-sub"></p><div class="chips" id="m-chips"></div></div></div>
+        <div id="m-split"></div>
       </div>
       <div class="card"><h3>Recado do ADM</h3><div class="message-box" id="m-message"></div>
         <h3 class="mt">Metas extras</h3><div id="m-tiers"></div></div>
@@ -80,6 +81,7 @@
   <section class="view" id="view-envios">
     <div class="page-head"><div><h1 class="gold-text">Meus envios</h1><p>Acompanhe o status de cada perfil.</p></div>
       <div class="seg" id="e-seg"><button data-s="" class="active">Todos</button><button data-s="pending">Em avaliação</button><button data-s="approved">Aprovados</button><button data-s="rejected">Recusados</button></div></div>
+    <div class="toolbar"><select class="input" id="e-kind" style="flex:0 1 200px"><option value="">Normais e privados</option><option value="normal">Só normais</option><option value="privado">Só privados</option></select></div>
     <div class="card"><div class="table-wrap"><table>
       <thead><tr><th>Perfil</th><th>Enviado</th><th>Status</th><th>Observação</th></tr></thead>
       <tbody id="e-list"></tbody></table></div><div class="pager" id="e-pager"></div></div>
@@ -93,9 +95,9 @@
   <div class="footer">SISTEMA DE METAS</div>
 </main>
 </div>
-<script src="/js/common.js?v=40"></script>
-<script src="/js/pwa.js?v=40"></script>
-<script src="/js/painel.js?v=40"></script>
-<script src="/js/member-updates.js?v=40"></script>
+<script src="/js/common.js?v=45"></script>
+<script src="/js/pwa.js?v=45"></script>
+<script src="/js/painel.js?v=45"></script>
+<script src="/js/member-updates.js?v=45"></script>
 </body>
 </html>

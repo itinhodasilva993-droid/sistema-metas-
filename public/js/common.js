@@ -212,6 +212,10 @@
   const initials = (name) => String(name || '?').trim().split(/\s+/).slice(0, 2).map((p) => p[0]).join('').toUpperCase();
   const STATUS = { pending: 'Em avaliação', approved: 'Aprovado', rejected: 'Recusado' };
   const statusPill = (s) => `<span class="status ${s}">${STATUS[s] || s}</span>`;
+  const privPill = (on) => (on ? '<span class="status privado">Privado</span>' : '');
+  // Total aprovado separado em normais e privados (os dois contam na meta)
+  const splitBox = (approved, priv) => `<div class="pv-split"><div><span>Perfis normais aceitos</span><b>${approved - priv}</b></div>
+    <div><span>Perfis privados aceitos</span><b>${priv}</b></div></div>`;
   const igLink = (url, handle) => `<a class="ig-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer"><span class="ig">${IG_GLYPH}</span><span class="h">@${esc(handle)}</span></a>`;
 
   function ring(el, value, goal) {
@@ -358,7 +362,7 @@
     return `<li class="rank-item ${r.me ? 'me' : ''}">
       <div class="rank-pos ${p}">${r.position}</div>
       <div class="rank-mid"><div class="rank-name"><span class="rn">${esc(r.name)}</span> ${r.me ? '<small>(você)</small>' : ''} ${r.hit ? `<span class="hit-ic" title="Meta batida">${ic('trophy')}</span>` : ''}</div>
-        ${details ? `<div class="rank-det">${r.pending || 0} em avaliação · ${r.rejected || 0} recusados</div>` : ''}
+        ${details ? `<div class="rank-det">${r.pending || 0} em avaliação · ${r.rejected || 0} recusados${r.approved_private ? ` · <b class="pv-n">${r.approved_private} privado${r.approved_private === 1 ? ' aceito' : 's aceitos'}</b>` : ''}</div>` : ''}
         <div class="pbar ${r.hit ? 'done' : ''}"><i style="width:${r.percent}%"></i></div></div>
       <div class="rank-score">${r.approved}<small>de ${r.goal}</small></div></li>`;
   }
@@ -398,7 +402,7 @@
 
   const debounce = (fn, ms = 300) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
-  window.App = { ic, IG_GLYPH, api, esc, eagleSVG, mountEagles, sparkles, celebrate, toast, modal, confirmBox, copy, fmtDate, initials, statusPill, igLink, ring, countUp, setupTabs, logout, passwordModal, STATUS, renderRanking, renderHighlights, bars, pager, initShell, debounce };
+  window.App = { ic, IG_GLYPH, api, esc, eagleSVG, mountEagles, sparkles, celebrate, toast, modal, confirmBox, copy, fmtDate, initials, statusPill, privPill, splitBox, igLink, ring, countUp, setupTabs, logout, passwordModal, STATUS, renderRanking, renderHighlights, bars, pager, initShell, debounce };
 
   document.addEventListener('DOMContentLoaded', () => { mountEagles(); });
 })();
